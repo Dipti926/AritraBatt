@@ -10,6 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Apps that already have background work restricted show "Restricted in background" instead of the button, on the Actions and Diagnosis screens. The state is read with the existing DUMP permission (`dumpsys appops`), so no new permission or Shizuku is needed, and it refreshes when you come back from Settings.
 - The current home screen app (e.g. Moto App Launcher) no longer gets "Restrict in background" or "Stop", so the launcher cannot be stopped or restricted by accident. The same applies to the enabled keyboards (e.g. Gboard), since a stopped keyboard leaves you unable to type. On the Diagnosis screen "Stop" now follows the same exclusions as "Restrict" (system core, Google services, the launcher).
 - Apps that are currently stopped (after "Stop" here or Force stop in Settings) are hidden from the Actions list until they run again. The list refreshes right after "Stop" and when you come back from Settings.
+- Chrome (`com.android.chrome`) can now get "Restrict in background" and "Stop". Its package name starts with `com.android`, so it was treated like a part of the system and never offered them.
+- A vendor package name (e.g. `com.oneplus`, `com.coloros`, `com.oplus`) now protects an app only when it is a system app. Apps from these vendors installed from a store, such as OnePlus Notes, Recorder or ColorOS Translate, can get "Restrict in background" and "Stop" like any other app.
+- The default SMS app and the default phone app no longer get "Restrict in background" or "Stop", so messages and calls keep arriving. The same applies to apps with an enabled accessibility service (e.g. a call recorder) and to companion apps of paired devices (a watch or band app, Android Auto), read from `dumpsys companiondevice` with the existing DUMP permission.
 
 ### Fixed
 - On phones that report the battery current in µA, small currents (below 20 mA, e.g. at 100% or in deep sleep) were read as mA, so 8 mA showed as 8000 mA on the Live screen, in the overlay, in History and in the charging monitor. The app now learns the unit from the readings and remembers it.
@@ -19,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The Actions screen asked the system for the home screen app and the enabled keyboards for every app on every redraw. They are now read once per analysis, and the Actions and Diagnosis screens use that result.
 - Every wakelock finding said "Audio/music playback is a normal reason", also for wakelocks that have nothing to do with audio (e.g. a background job of an ad library). The sentence is now shown only for audio wakelocks (AudioMix, AudioOffload and similar).
 - Motorola "Battery care" (`com.motorola.batterycare`) was offered "Restrict in background" when it set many wakeup alarms. It is a system app that handles charging protection, so it is now protected like other system apps.
+- OnePlus/OPPO system services outside the protected vendor prefixes (AON service `com.aiunit.aon`, WAPI certificates, carrier notifications `com.cota`, FIDO) could get "Restrict in background". They are now protected like other system apps.
 
 ## [1.3.2] - 2026-12-09
 

@@ -18,6 +18,7 @@ import pl.foxsoftware.batterywatch.data.ChargeSession
 import pl.foxsoftware.batterywatch.data.ChargerInfo
 import pl.foxsoftware.batterywatch.data.ChargingDb
 import pl.foxsoftware.batterywatch.data.ChargingPrefs
+import pl.foxsoftware.batterywatch.data.CompanionAppsParser
 import pl.foxsoftware.batterywatch.data.BatteryStatsParser
 import pl.foxsoftware.batterywatch.data.BatteryStatsReport
 import pl.foxsoftware.batterywatch.data.CpuInfo
@@ -226,7 +227,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val report = BatteryStatsParser.parse(ShellRunner.dumpsys("batterystats"))
                 val snap = reader.snapshot()
                 _snapshot.value = snap
-                val restrictable = names.restrictablePackages(report.apps.map { it.uid })
+                val companions = try {
+                    CompanionAppsParser.parse(
+                        ShellRunner.dumpsys("companiondevice"),
+                        userId = android.os.Process.myUid() / 100_000,
+                    )
+                } catch (_: Exception) {
+                    emptySet()
+                }
+                val restrictable = names.restrictablePackages(report.apps.map { it.uid }, companions)
                 Triple(report, FindingsEngine.evaluate(report, snap, names::name, names::packageOf, restrictable::get), restrictable)
             }
             _diagnosis.value = DiagnosisState(

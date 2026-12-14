@@ -12,6 +12,8 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import android.provider.Telephony
+import android.telecom.TelecomManager
 import android.view.inputmethod.InputMethodManager
 import androidx.annotation.StringRes
 import pl.foxsoftware.batterywatch.R
@@ -326,28 +328,42 @@ class AppNames(private val context: Context) {
     /**
      * Pakiet, który można bezpiecznie ograniczyć w tle. Wykluczamy rdzeń systemu i usługi Google/OnePlus,
      * ale nie wszystkie aplikacje z flagą systemową (np. preinstalowany YouTube można ograniczyć).
-     * Liczone dla wielu UID-ów naraz (raz na analizę): launcher i klawiatury czytane raz, a nie dla każdej
-     * aplikacji. Wynik: UID -> pakiet, tylko dla tych, które wolno ograniczać.
+     * Liczone dla wielu UID-ów naraz (raz na analizę): aplikacje pełniące funkcję w systemie (launcher,
+     * klawiatury, SMS, telefon, ułatwienia dostępu) czytane raz, a nie dla każdej aplikacji.
+     * [companions]: aplikacje towarzyszące urządzeniom (zegarek, Android Auto) z [CompanionAppsParser].
+     * Wynik: UID -> pakiet, tylko dla tych, które wolno ograniczać.
      */
-    fun restrictablePackages(uids: Iterable<Int>): Map<Int, String> {
-        val home = homePackage()
-        val keyboards = keyboardPackages()
-        return uids.mapNotNull { uid -> restrictablePackage(uid, home, keyboards)?.let { uid to it } }.toMap()
+    fun restrictablePackages(uids: Iterable<Int>, companions: Set<String> = emptySet()): Map<Int, String> {
+        // Ekran główny (np. com.motorola.launcher3): ograniczenie albo zatrzymanie psuje pulpit.
+        // Włączone klawiatury (np. Gboard): po zatrzymaniu nie da się nic wpisać.
+        // Domyślne SMS i telefon: po ograniczeniu wiadomości i połączenia mogą nie dochodzić.
+        // Ułatwienia dostępu (np. nagrywanie rozmów): ograniczona usługa przestaje działać.
+        // Aplikacje towarzyszące: ograniczenie zrywa połączenie z zegarkiem albo samochodem.
+        val inUse = buildSet {
+            homePackage()?.let(::add)
+            addAll(keyboardPackages())
+            smsPackage()?.let(::add)
+            dialerPackage()?.let(::add)
+            addAll(accessibilityPackages())
+            addAll(companions)
+        }
+        return uids.mapNotNull { uid -> restrictablePackage(uid, inUse)?.let { uid to it } }.toMap()
     }
 
-    private fun restrictablePackage(uid: Int, home: String?, keyboards: Set<String>): String? {
+    private fun restrictablePackage(uid: Int, inUse: Set<String>): String? {
         // Polecenia ograniczania działają na bieżącego użytkownika – nie ruszamy aplikacji z innego profilu.
         if (isOtherUser(uid)) return null
         val pkg = packageOf(uid) ?: return null
-        if (pkg == context.packageName || protectedPrefixes.any { pkg == it || pkg.startsWith("$it.") }) return null
-        // Ekran główny (np. com.motorola.launcher3): ograniczenie albo zatrzymanie psuje pulpit.
-        if (pkg == home) return null
-        // Włączone klawiatury (np. Gboard): po zatrzymaniu nie da się nic wpisać.
-        if (pkg in keyboards) return null
+        if (pkg == context.packageName || pkg in inUse) return null
         return try {
             val info = pm.getApplicationInfo(pkg, 0)
+            val system = info.flags and ApplicationInfo.FLAG_SYSTEM != 0
             val persistent = info.flags and ApplicationInfo.FLAG_PERSISTENT != 0
-            if (persistent) null else pkg
+            // Prefiks chroni tylko aplikacje systemowe: com.oneplus.note czy com.coloros.translate zainstalowane
+            // ze sklepu to zwykłe aplikacje, choć ich pakiety pasują do prefiksów producenta.
+            val protectedSystem = system && pkg !in restrictableExceptions &&
+                protectedPrefixes.any { pkg == it || pkg.startsWith("$it.") }
+            if (persistent || protectedSystem) null else pkg
         } catch (_: PackageManager.NameNotFoundException) {
             null
         }
@@ -369,11 +385,38 @@ class AppNames(private val context: Context) {
         context.getSystemService(InputMethodManager::class.java)
             ?.enabledInputMethodList?.mapTo(mutableSetOf()) { it.packageName }.orEmpty()
 
+    private fun smsPackage(): String? = try {
+        Telephony.Sms.getDefaultSmsPackage(context)
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun dialerPackage(): String? = try {
+        context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Pakiety włączonych usług ułatwień dostępu ("pkg/.Service:pkg2/.Other"). */
+    private fun accessibilityPackages(): Set<String> =
+        Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+            ?.split(':')?.mapNotNullTo(mutableSetOf()) { it.substringBefore('/').trim().ifEmpty { null } }
+            .orEmpty()
+
+    /** Zwykłe aplikacje, które tylko przypadkiem pasują do prefiksu w [protectedPrefixes] – wolno je ograniczać. */
+    private val restrictableExceptions = setOf(
+        // Chrome ma pakiet com.android.chrome, ale to zwykła przeglądarka, a nie część systemu.
+        "com.android.chrome",
+    )
+
     private val protectedPrefixes = listOf(
         "android", "com.android", "com.google.android.gms", "com.google.android.gsf",
         "com.google.android.ext", "com.oplus", "com.oneplus", "com.coloros", "com.heytap",
         "com.qualcomm", "com.qti", "vendor", "org.codeaurora",
         // Motorola „Konserwacja baterii” (Battery care): ochrona baterii przy ładowaniu, część systemu.
         "com.motorola.batterycare",
+        // OnePlus/OPPO: usługa AON (com.aiunit.aon), certyfikaty WAPI, powiadomienia operatora (COTA), FIDO.
+        // Tylko te – com.oppo i com.nearme to też zwykłe aplikacje, które wolno ograniczać.
+        "com.aiunit", "com.wapi", "com.cota", "com.fido",
     )
 }
