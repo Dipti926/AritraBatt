@@ -326,16 +326,24 @@ class AppNames(private val context: Context) {
     /**
      * Pakiet, który można bezpiecznie ograniczyć w tle. Wykluczamy rdzeń systemu i usługi Google/OnePlus,
      * ale nie wszystkie aplikacje z flagą systemową (np. preinstalowany YouTube można ograniczyć).
+     * Liczone dla wielu UID-ów naraz (raz na analizę): launcher i klawiatury czytane raz, a nie dla każdej
+     * aplikacji. Wynik: UID -> pakiet, tylko dla tych, które wolno ograniczać.
      */
-    fun restrictablePackage(uid: Int): String? {
+    fun restrictablePackages(uids: Iterable<Int>): Map<Int, String> {
+        val home = homePackage()
+        val keyboards = keyboardPackages()
+        return uids.mapNotNull { uid -> restrictablePackage(uid, home, keyboards)?.let { uid to it } }.toMap()
+    }
+
+    private fun restrictablePackage(uid: Int, home: String?, keyboards: Set<String>): String? {
         // Polecenia ograniczania działają na bieżącego użytkownika – nie ruszamy aplikacji z innego profilu.
         if (isOtherUser(uid)) return null
         val pkg = packageOf(uid) ?: return null
         if (pkg == context.packageName || protectedPrefixes.any { pkg == it || pkg.startsWith("$it.") }) return null
         // Ekran główny (np. com.motorola.launcher3): ograniczenie albo zatrzymanie psuje pulpit.
-        if (pkg == homePackage()) return null
+        if (pkg == home) return null
         // Włączone klawiatury (np. Gboard): po zatrzymaniu nie da się nic wpisać.
-        if (pkg in keyboardPackages()) return null
+        if (pkg in keyboards) return null
         return try {
             val info = pm.getApplicationInfo(pkg, 0)
             val persistent = info.flags and ApplicationInfo.FLAG_PERSISTENT != 0
@@ -352,7 +360,7 @@ class AppNames(private val context: Context) {
         false
     }
 
-    /** Domyślny launcher; czytany za każdym razem, bo użytkownik może go zmienić. */
+    /** Domyślny launcher; czytany przy każdej analizie, bo użytkownik może go zmienić. */
     private fun homePackage(): String? =
         pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
             ?.activityInfo?.packageName

@@ -123,7 +123,7 @@ fun ActionsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
             SectionTitle(stringResource(R.string.act_apps))
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
-                    report.apps.mapNotNull { a -> vm.names.restrictablePackage(a.uid)?.let { a to it } }
+                    report.apps.mapNotNull { a -> diagnosis.restrictable[a.uid]?.let { a to it } }
                         .filter { it.first.onBatteryMah >= 1 && it.second !in stopped }
                         .take(15)
                         .forEach { (a, pkg) ->

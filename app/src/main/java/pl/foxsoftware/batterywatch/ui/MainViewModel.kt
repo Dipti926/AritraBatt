@@ -57,6 +57,8 @@ data class DiagnosisState(
     val report: BatteryStatsReport? = null,
     val findings: List<Finding> = emptyList(),
     val analyzedAt: Long? = null,
+    /** UID -> pakiet, który wolno ograniczać; liczone raz na analizę (launcher i klawiatury czytane raz). */
+    val restrictable: Map<Int, String> = emptyMap(),
 )
 
 data class ChargingDetail(
@@ -224,9 +226,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val report = BatteryStatsParser.parse(ShellRunner.dumpsys("batterystats"))
                 val snap = reader.snapshot()
                 _snapshot.value = snap
-                report to FindingsEngine.evaluate(report, snap, names::name, names::packageOf, names::restrictablePackage)
+                val restrictable = names.restrictablePackages(report.apps.map { it.uid })
+                Triple(report, FindingsEngine.evaluate(report, snap, names::name, names::packageOf, restrictable::get), restrictable)
             }
-            _diagnosis.value = DiagnosisState(report = result.first, findings = result.second, analyzedAt = System.currentTimeMillis())
+            _diagnosis.value = DiagnosisState(
+                report = result.first, findings = result.second, analyzedAt = System.currentTimeMillis(),
+                restrictable = result.third,
+            )
             refreshStopped()
         } catch (e: PermissionDeniedException) {
             _diagnosis.update { it.copy(loading = false, error = str(R.string.err_permission_denied, e.permission)) }

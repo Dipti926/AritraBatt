@@ -188,7 +188,8 @@ private fun FindingCard(f: Finding, onAction: (FixAction) -> Unit) {
 @Composable
 private fun AppDetailCard(vm: MainViewModel, r: BatteryStatsReport, a: AppUsage, onAction: (FixAction) -> Unit) {
     val pkg = vm.names.packageOf(a.uid)
-    val restrictable = remember(a.uid) { vm.names.restrictablePackage(a.uid) }
+    val diagnosis by vm.diagnosis.collectAsState()
+    val restrictable = diagnosis.restrictable[a.uid]
     val restricted by vm.restricted.collectAsState()
     val wakelocks = remember(r, a.uid) { AppSearch.wakelocksOf(r, a.uid) }
     Card(
