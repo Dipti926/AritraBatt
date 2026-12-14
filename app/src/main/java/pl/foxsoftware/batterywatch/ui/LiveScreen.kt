@@ -63,7 +63,8 @@ fun LiveScreen(vm: MainViewModel) {
                 plugLabel(s.plugged)?.let { stringResource(R.string.live_charging_via, it) } ?: stringResource(R.string.live_on_battery),
             )
             StatTile(
-                stringResource(if (s.charging) R.string.live_charge_current else R.string.live_draw),
+                // Według kierunku prądu: na ładowarce telefon może brać więcej, niż ona daje
+                stringResource(if (s.dischargeMa < 0) R.string.live_charge_current else R.string.live_draw),
                 "${kotlin.math.abs(s.dischargeMa)} mA",
                 Modifier.weight(1f),
                 "%.2f W".format(kotlin.math.abs(s.powerMw) / 1000),

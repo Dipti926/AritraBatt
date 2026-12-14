@@ -12,10 +12,10 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
 import androidx.annotation.StringRes
 import pl.foxsoftware.batterywatch.R
 import pl.foxsoftware.batterywatch.domain.DeviceSnapshot
-import kotlin.math.abs
 
 data class LiveBattery(
     val timestamp: Long,
@@ -86,7 +86,7 @@ class DeviceReader(private val context: Context) {
         return LiveBattery(
             timestamp = System.currentTimeMillis(),
             levelPct = level,
-            dischargeMa = normalizeCurrent(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW), charging),
+            dischargeMa = normalizeCurrent(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW), plugged == 0, charging),
             voltageMv = sticky?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0,
             temperatureC = (sticky?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0,
             charging = charging,
@@ -141,13 +141,13 @@ class DeviceReader(private val context: Context) {
     }
 
     /**
-     * Producenci raportują CURRENT_NOW różnie: w µA albo mA, z różnym znakiem.
+     * Producenci raportują CURRENT_NOW różnie: w µA albo mA, z różnym znakiem. Konwencję urządzenia
+     * poznajemy z kolejnych odczytów ([CurrentNormalizer]) i zapamiętujemy między uruchomieniami.
      * Wynik: mA, dodatni przy rozładowaniu.
      */
-    private fun normalizeCurrent(raw: Int, charging: Boolean): Int {
-        if (raw == Int.MIN_VALUE) return 0
-        val ma = if (abs(raw) >= 20_000) raw / 1000 else raw
-        return if (charging) -abs(ma) else abs(ma)
+    private fun normalizeCurrent(raw: Int, onBattery: Boolean, charging: Boolean): Int {
+        val convention = learnCurrentConvention(context, raw, onBattery)
+        return CurrentNormalizer.dischargeMa(raw, convention, onBattery, charging)
     }
 
     fun snapshot(): DeviceSnapshot {
@@ -181,6 +181,31 @@ class DeviceReader(private val context: Context) {
             usageStats = usageGranted,
         )
     }
+}
+
+/** Konwencja prądu wspólna dla wszystkich [DeviceReader] w procesie; zapisywana tylko przy zmianie. */
+private object CurrentConventionStore {
+    @Volatile var cached: CurrentConvention? = null
+}
+
+@Synchronized
+private fun learnCurrentConvention(context: Context, raw: Int, onBattery: Boolean): CurrentConvention {
+    val sp = context.getSharedPreferences("current_convention", Context.MODE_PRIVATE)
+    val current = CurrentConventionStore.cached ?: CurrentConvention(
+        microAmps = if (sp.contains("micro_amps")) sp.getBoolean("micro_amps", false) else null,
+        dischargeSign = sp.getInt("discharge_sign", 0).takeIf { it != 0 },
+        signed = sp.getBoolean("signed", false),
+    )
+    val next = CurrentNormalizer.learn(current, raw, onBattery)
+    if (next != current) {
+        sp.edit().apply {
+            next.microAmps?.let { putBoolean("micro_amps", it) } ?: remove("micro_amps")
+            putInt("discharge_sign", next.dischargeSign ?: 0)
+            putBoolean("signed", next.signed)
+        }.apply()
+    }
+    CurrentConventionStore.cached = next
+    return next
 }
 
 /** UID -> czytelna nazwa i pakiet. */
@@ -307,6 +332,10 @@ class AppNames(private val context: Context) {
         if (isOtherUser(uid)) return null
         val pkg = packageOf(uid) ?: return null
         if (pkg == context.packageName || protectedPrefixes.any { pkg == it || pkg.startsWith("$it.") }) return null
+        // Ekran główny (np. com.motorola.launcher3): ograniczenie albo zatrzymanie psuje pulpit.
+        if (pkg == homePackage()) return null
+        // Włączone klawiatury (np. Gboard): po zatrzymaniu nie da się nic wpisać.
+        if (pkg in keyboardPackages()) return null
         return try {
             val info = pm.getApplicationInfo(pkg, 0)
             val persistent = info.flags and ApplicationInfo.FLAG_PERSISTENT != 0
@@ -315,6 +344,22 @@ class AppNames(private val context: Context) {
             null
         }
     }
+
+    /** Aplikacja w stanie „zatrzymana” (po Wymuś zatrzymanie, do następnego uruchomienia). */
+    fun isStopped(pkg: String): Boolean = try {
+        pm.getApplicationInfo(pkg, 0).flags and ApplicationInfo.FLAG_STOPPED != 0
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+
+    /** Domyślny launcher; czytany za każdym razem, bo użytkownik może go zmienić. */
+    private fun homePackage(): String? =
+        pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName
+
+    private fun keyboardPackages(): Set<String> =
+        context.getSystemService(InputMethodManager::class.java)
+            ?.enabledInputMethodList?.mapTo(mutableSetOf()) { it.packageName }.orEmpty()
 
     private val protectedPrefixes = listOf(
         "android", "com.android", "com.google.android.gms", "com.google.android.gsf",

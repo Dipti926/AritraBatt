@@ -81,7 +81,7 @@ class ActionExecutor(private val context: Context) {
 
     private suspend fun restrict(pkg: String): String {
         if (!ShizukuShell.hasPermission()) {
-            open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+            openAppBattery(pkg)
             return str(R.string.msg_restrict_no_shizuku)
         }
         val oldBucket = ShizukuShell.run("am get-standby-bucket $pkg").output.trim().toIntOrNull() ?: 10
@@ -100,7 +100,7 @@ class ActionExecutor(private val context: Context) {
 
     suspend fun forceStop(pkg: String): String {
         if (!ShizukuShell.hasPermission()) {
-            open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+            openAppBattery(pkg)
             return str(R.string.msg_force_stop_no_shizuku)
         }
         val r = ShizukuShell.run("am force-stop $pkg")
@@ -153,6 +153,20 @@ class ActionExecutor(private val context: Context) {
         prefs.edit().putString("log", arr.toString()).apply()
     }
 
+    /**
+     * Strona „Wykorzystanie baterii” aplikacji: wybór Ograniczone / Nie zezwalaj i Wymuś zatrzymanie w jednym miejscu.
+     * Akcja nie ma stałej w publicznym SDK, ale Ustawienia ją eksportują (AdvancedPowerUsageDetailActivity);
+     * gdy producent jej nie ma, zostają Informacje o aplikacji.
+     */
+    private fun openAppBattery(pkg: String) {
+        val uri = Uri.parse("package:$pkg")
+        try {
+            context.startActivity(Intent(ACTION_APP_BATTERY_USAGE, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
+        }
+    }
+
     private fun open(intent: Intent) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
@@ -160,5 +174,9 @@ class ActionExecutor(private val context: Context) {
         } catch (_: ActivityNotFoundException) {
             context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+    }
+
+    private companion object {
+        const val ACTION_APP_BATTERY_USAGE = "android.settings.VIEW_ADVANCED_POWER_USAGE_DETAIL"
     }
 }

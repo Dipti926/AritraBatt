@@ -72,6 +72,7 @@
     <string name="action_scanning_settings">Ustawienia skanowania</string>
     <string name="action_display_aod">Wyświetlacz / AOD / 120 Hz</string>
     <string name="action_restrict_background">Ogranicz w tle</string>
+    <string name="restricted_in_background">Ograniczona w tle</string>
     <string name="finding_screen_off_drain_title">Ekran zgaszony: %1$.1f%%/h (norma &lt; 1%%/h)</string>
     <string name="finding_screen_off_drain_detail">Przez %1$s zgaszonego ekranu zeszło %2$d%% (%3$d mAh). Poniżej przyczyny, które to wyjaśniają.</string>
     <string name="finding_screen_on_title">Ekran to %1$d%% zużycia, często na wysokiej jasności</string>
@@ -125,7 +126,7 @@
     <string name="msg_allow_modify_settings">Zezwól na modyfikację ustawień systemu i spróbuj ponownie</string>
     <string name="msg_needs_shizuku">Ta akcja wymaga Shizuku</string>
     <string name="msg_opening">Otwieram: %1$s</string>
-    <string name="msg_restrict_no_shizuku">Bez Shizuku: w ustawieniach aplikacji wybierz Bateria → Ograniczone</string>
+    <string name="msg_restrict_no_shizuku">Bez Shizuku: wybierz Ograniczone (na niektórych telefonach „Nie zezwalaj”)</string>
     <string name="log_restricted">Ograniczono w tle: %1$s</string>
     <string name="msg_restricted">Ograniczono %1$s w tle</string>
     <string name="msg_force_stop_no_shizuku">Bez Shizuku: użyj przycisku Wymuś zatrzymanie</string>
@@ -286,7 +287,7 @@
     <string name="act_shizuku_title">Shizuku (ograniczanie aplikacji w tle)</string>
     <string name="shizuku_granted">Działa i ma uprawnienie. Akcje na aplikacjach wykonują się bezpośrednio.</string>
     <string name="shizuku_no_perm">Działa, ale brak zgody dla tej aplikacji.</string>
-    <string name="shizuku_off">Nie działa. Bez Shizuku przycisk otworzy ustawienia aplikacji, gdzie wybierzesz Bateria → Ograniczone. Shizuku (Google Play) uruchomisz przez Debugowanie bezprzewodowe.</string>
+    <string name="shizuku_off">Nie działa. Bez Shizuku przyciski otworzą ekran baterii danej aplikacji, gdzie wybierzesz Ograniczone albo Wymuś zatrzymanie. Shizuku (Google Play) uruchomisz przez Debugowanie bezprzewodowe.</string>
     <string name="shizuku_grant">Udziel zgody</string>
     <string name="act_apps">Aplikacje (wg zużycia na baterii)</string>
     <string name="act_app_sub">zgaszony ekran %1$.0f mAh · w tle %2$s · alarmy %3$d</string>

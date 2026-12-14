@@ -72,6 +72,7 @@
     <string name="action_scanning_settings">Scanning settings</string>
     <string name="action_display_aod">Display / AOD / 120 Hz</string>
     <string name="action_restrict_background">Restrict in background</string>
+    <string name="restricted_in_background">Restricted in background</string>
     <string name="finding_screen_off_drain_title">Screen off: %1$.1f%%/h (normal &lt; 1%%/h)</string>
     <string name="finding_screen_off_drain_detail">During %1$s with the screen off the battery dropped %2$d%% (%3$d mAh). The causes are listed below.</string>
     <string name="finding_screen_on_title">The screen is %1$d%% of usage, often at high brightness</string>
@@ -125,7 +126,7 @@
     <string name="msg_allow_modify_settings">Allow modifying system settings and try again</string>
     <string name="msg_needs_shizuku">This action requires Shizuku</string>
     <string name="msg_opening">Opening: %1$s</string>
-    <string name="msg_restrict_no_shizuku">Without Shizuku: in the app\'s settings choose Battery → Restricted</string>
+    <string name="msg_restrict_no_shizuku">Without Shizuku: choose Restricted (\"Don\'t allow\" on some phones)</string>
     <string name="log_restricted">Restricted in background: %1$s</string>
     <string name="msg_restricted">Restricted %1$s in background</string>
     <string name="msg_force_stop_no_shizuku">Without Shizuku: use the Force stop button</string>
@@ -286,7 +287,7 @@
     <string name="act_shizuku_title">Shizuku (restricting apps in the background)</string>
     <string name="shizuku_granted">Running with permission. App actions run directly.</string>
     <string name="shizuku_no_perm">Running, but this app has no permission.</string>
-    <string name="shizuku_off">Not running. Without Shizuku the button opens the app\'s settings, where you choose Battery → Restricted. You can start Shizuku (Google Play) via Wireless debugging.</string>
+    <string name="shizuku_off">Not running. Without Shizuku the buttons open the app\'s battery screen, where you choose Restricted or Force stop. You can start Shizuku (Google Play) via Wireless debugging.</string>
     <string name="shizuku_grant">Grant permission</string>
     <string name="act_apps">Apps (by battery usage)</string>
     <string name="act_app_sub">screen off %1$.0f mAh · background %2$s · alarms %3$d</string>

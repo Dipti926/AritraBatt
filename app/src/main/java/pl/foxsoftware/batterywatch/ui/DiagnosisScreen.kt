@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -188,6 +189,7 @@ private fun FindingCard(f: Finding, onAction: (FixAction) -> Unit) {
 private fun AppDetailCard(vm: MainViewModel, r: BatteryStatsReport, a: AppUsage, onAction: (FixAction) -> Unit) {
     val pkg = vm.names.packageOf(a.uid)
     val restrictable = remember(a.uid) { vm.names.restrictablePackage(a.uid) }
+    val restricted by vm.restricted.collectAsState()
     val wakelocks = remember(r, a.uid) { AppSearch.wakelocksOf(r, a.uid) }
     Card(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -227,14 +229,17 @@ private fun AppDetailCard(vm: MainViewModel, r: BatteryStatsReport, a: AppUsage,
                 wakelocks.take(5).forEach { e -> KeyValueRow(e.name, fmt(e.durationMs), "${e.count}×") }
             }
 
-            if (pkg != null) {
+            // Te same wykluczenia co przy ograniczaniu: launchera i rdzenia systemu nie zatrzymujemy.
+            restrictable?.let { p ->
                 FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    restrictable?.let {
-                        OutlinedButton(onClick = { onAction(FixAction.RestrictApp(it)) }) {
+                    if (p in restricted) {
+                        RestrictedLabel(Modifier.align(Alignment.CenterVertically))
+                    } else {
+                        OutlinedButton(onClick = { onAction(FixAction.RestrictApp(p)) }) {
                             Text(stringResource(R.string.action_restrict_background))
                         }
                     }
-                    OutlinedButton(onClick = { vm.forceStop(pkg) }) { Text(stringResource(R.string.stop)) }
+                    OutlinedButton(onClick = { vm.forceStop(p) }) { Text(stringResource(R.string.stop)) }
                 }
             }
         }

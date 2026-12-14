@@ -33,6 +33,7 @@ import pl.foxsoftware.batterywatch.data.PermissionDeniedException
 import pl.foxsoftware.batterywatch.data.PermissionStatus
 import pl.foxsoftware.batterywatch.data.Plug
 import pl.foxsoftware.batterywatch.data.Sample
+import pl.foxsoftware.batterywatch.data.RestrictedAppsParser
 import pl.foxsoftware.batterywatch.data.ShellRunner
 import pl.foxsoftware.batterywatch.data.ServiceUnavailableException
 import pl.foxsoftware.batterywatch.data.ShizukuShell
@@ -127,6 +128,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _history = MutableStateFlow<HistoryState?>(null)
     val history = _history.asStateFlow()
 
+    /** Pakiety z odebraną pracą w tle (Bateria → Ograniczone); pusto, gdy odczyt się nie uda. */
+    private val _restricted = MutableStateFlow<Set<String>>(emptySet())
+    val restricted: StateFlow<Set<String>> = _restricted.asStateFlow()
+
+    /** Pakiety z raportu, które są teraz zatrzymane; znikają z listy w Akcjach, wracają po ponownym uruchomieniu. */
+    private val _stopped = MutableStateFlow<Set<String>>(emptySet())
+    val stopped: StateFlow<Set<String>> = _stopped.asStateFlow()
+
     private val chargingDb = ChargingDb(app)
     private val chargingPrefs = ChargingPrefs(app)
 
@@ -157,6 +166,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _snapshot.value = reader.snapshot()
         _shizuku.value = ShizukuState(ShizukuShell.isRunning(), ShizukuShell.hasPermission())
         _applied.value = executor.history()
+        refreshRestricted()
+        refreshStopped()
+    }
+
+    private fun refreshStopped() {
+        val report = _diagnosis.value.report ?: return
+        _stopped.value = report.apps.mapNotNull { names.packageOf(it.uid) }.filter(names::isStopped).toSet()
+    }
+
+    // Wołane też po powrocie z ustawień (ON_RESUME), więc zmiana zrobiona ręcznie od razu widać na liście.
+    private fun refreshRestricted() = viewModelScope.launch {
+        _restricted.value = try {
+            RestrictedAppsParser.parse(
+                ShellRunner.dumpsys("appops", "--op", "RUN_ANY_IN_BACKGROUND"),
+                userId = android.os.Process.myUid() / 100_000,
+            )
+        } catch (_: Exception) {
+            emptySet()
+        }
     }
 
     fun sampleLive() {
@@ -199,6 +227,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 report to FindingsEngine.evaluate(report, snap, names::name, names::packageOf, names::restrictablePackage)
             }
             _diagnosis.value = DiagnosisState(report = result.first, findings = result.second, analyzedAt = System.currentTimeMillis())
+            refreshStopped()
         } catch (e: PermissionDeniedException) {
             _diagnosis.update { it.copy(loading = false, error = str(R.string.err_permission_denied, e.permission)) }
         } catch (e: Exception) {
@@ -235,6 +264,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun forceStop(pkg: String) = viewModelScope.launch {
         _message.value = executor.forceStop(pkg)
+        refreshStopped()
     }
 
     fun undo(a: AppliedAction) = viewModelScope.launch {

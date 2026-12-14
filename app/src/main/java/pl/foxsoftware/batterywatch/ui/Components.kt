@@ -73,6 +73,17 @@ fun Txt.asString(): String = resolve(LocalResources.current)
 @Composable
 fun plugLabel(code: String?): String? = Plug.label(code)?.let { stringResource(it) }
 
+/** Zamiast przycisku „Ogranicz w tle”, gdy aplikacja już ma odebraną pracę w tle. */
+@Composable
+fun RestrictedLabel(modifier: Modifier = Modifier) {
+    Text(
+        stringResource(R.string.restricted_in_background),
+        modifier = modifier,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
 @Composable
 fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))

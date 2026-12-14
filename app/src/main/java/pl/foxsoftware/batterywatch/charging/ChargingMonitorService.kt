@@ -44,8 +44,13 @@ class ChargingMonitorService : Service() {
     private lateinit var reader: DeviceReader
     private lateinit var prefs: ChargingPrefs
     private var wakeLock: PowerManager.WakeLock? = null
+    /** Bieżąca sesja; zmieniana tylko pod blokadą usługi (`synchronized(this)` / [finish]). */
     private var sessionId = -1L
     private var loopStarted = false
+    /** [finish] już się wykonał: pętla nie może zacząć sesji ani zapisać próbki. */
+    private var finished = false
+    /** Numer bieżącej pętli; starsza pętla (sprzed ponownego startu) nie może zacząć sesji. */
+    private var generation = 0
 
     private var targetNotified = false
     private var tempNotifiedAt = 0L
@@ -79,33 +84,52 @@ class ChargingMonitorService : Service() {
         } else {
             startForeground(NOTIF_ID, n)
         }
-        if (!loopStarted) {
-            loopStarted = true
+        val startLoop = synchronized(this) {
+            // Ponowny start tej samej instancji po finish() (zanim system ją zniszczył): nowa sesja.
+            // Poprzednia pętla zobaczy inną sesję i skończy się sama.
+            if (finished) {
+                finished = false
+                loopStarted = false
+                targetNotified = false
+            }
+            if (loopStarted) {
+                null
+            } else {
+                loopStarted = true
+                ++generation
+            }
+        }
+        if (startLoop != null) {
             prefs.suppressedUntilUnplug = false
-            scope.launch { loop() }
+            scope.launch { loop(startLoop) }
         }
         return START_STICKY
     }
 
-    private suspend fun loop() {
+    private suspend fun loop(gen: Int) {
         val charger = reader.charger()
         if (!charger.connected) {
-            finish(unplugged = true)
+            synchronized(this) { if (gen == generation) finish(unplugged = true) }
             return
         }
-        // Kontynuacja sesji po restarcie procesu, jeśli przerwa była krótka
-        val open = db.openSession()
-        sessionId = if (open != null && System.currentTimeMillis() - (db.lastSampleTs(open.id) ?: 0) < 5 * 60_000) {
-            open.id
-        } else {
-            open?.let { db.endSession(it.id, db.lastSampleTs(it.id) ?: it.startTs) }
-            db.startSession(System.currentTimeMillis(), charger.plugged, charger.maxChargerW)
+        // Kontynuacja sesji po restarcie procesu, jeśli przerwa była krótka.
+        // Pod blokadą: odłączenie ładowarki (finish z odbiornika) mogło już zakończyć usługę.
+        val id = synchronized(this) {
+            if (finished || gen != generation) return
+            val open = db.openSession()
+            sessionId = if (open != null && System.currentTimeMillis() - (db.lastSampleTs(open.id) ?: 0) < 5 * 60_000) {
+                open.id
+            } else {
+                open?.let { db.endSession(it.id, db.lastSampleTs(it.id) ?: it.startTs) }
+                db.startSession(System.currentTimeMillis(), charger.plugged, charger.maxChargerW)
+            }
+            _activeSession.value = sessionId
+            acquireWakeLock()
+            sessionId
         }
-        _activeSession.value = sessionId
-        acquireWakeLock()
 
         var unpluggedReads = 0
-        while (scope.isActive && sessionId > 0) {
+        while (scope.isActive) {
             val c = reader.charger()
             if (!c.connected) {
                 if (++unpluggedReads >= 2) break
@@ -122,15 +146,25 @@ class ChargingMonitorService : Service() {
                     chargeCounterUah = live.chargeCounterUah,
                     status = c.status,
                 )
-                db.insert(sessionId, sample)
-                c.maxChargerW?.let { db.updateMaxChargerW(sessionId, it) }
-                _lastSample.value = sample
-                updateNotification(sample, c.plugged)
-                checkAlerts(sample)
+                // Zapis i powiadomienie pod tą samą blokadą co finish(): po zakończeniu sesji (odłączenie, „Stop”)
+                // nie trafi już żadna próbka do bazy (wcześniej lądowała pod session_id = -1) ani nie wróci
+                // powiadomienie usunięte przez stopForeground.
+                val stored = synchronized(this) {
+                    if (sessionId != id) return@synchronized false
+                    db.insert(id, sample)
+                    c.maxChargerW?.let { db.updateMaxChargerW(id, it) }
+                    _lastSample.value = sample
+                    updateNotification(sample, c.plugged)
+                    checkAlerts(sample)
+                    true
+                }
+                // Sesję zakończył już ktoś inny i on posprząta
+                if (!stored) return
             }
             delay(SAMPLE_INTERVAL_MS)
         }
-        finish(unplugged = true)
+        // Tylko gdy to wciąż nasza sesja: nie kończymy sesji pętli uruchomionej po nas
+        synchronized(this) { if (sessionId == id) finish(unplugged = true) }
     }
 
     private fun checkAlerts(s: ChargeSample) {
@@ -159,6 +193,8 @@ class ChargingMonitorService : Service() {
 
     @Synchronized
     private fun finish(unplugged: Boolean) {
+        if (finished) return
+        finished = true
         if (sessionId > 0) {
             db.endSession(sessionId, System.currentTimeMillis())
             sessionId = -1

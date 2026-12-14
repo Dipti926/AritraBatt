@@ -36,6 +36,8 @@ fun ActionsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
     val shizuku by vm.shizuku.collectAsState()
     val applied by vm.applied.collectAsState()
     val diagnosis by vm.diagnosis.collectAsState()
+    val restricted by vm.restricted.collectAsState()
+    val stopped by vm.stopped.collectAsState()
     LaunchedEffect(Unit) { vm.refreshStatus() }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -122,7 +124,7 @@ fun ActionsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
                     report.apps.mapNotNull { a -> vm.names.restrictablePackage(a.uid)?.let { a to it } }
-                        .filter { it.first.onBatteryMah >= 1 }
+                        .filter { it.first.onBatteryMah >= 1 && it.second !in stopped }
                         .take(15)
                         .forEach { (a, pkg) ->
                             Column(Modifier.padding(vertical = 4.dp)) {
@@ -130,8 +132,12 @@ fun ActionsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                                     vm.names.name(a.uid), "%.0f mAh".format(a.onBatteryMah),
                                     stringResource(R.string.act_app_sub, a.onBatteryScreenOffMah, fmt(a.backgroundMs), a.wakeupAlarms),
                                 )
-                                Row {
-                                    TextButton(onClick = { onAction(FixAction.RestrictApp(pkg)) }) { Text(stringResource(R.string.action_restrict_background)) }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (pkg in restricted) {
+                                        RestrictedLabel(Modifier.padding(horizontal = 12.dp))
+                                    } else {
+                                        TextButton(onClick = { onAction(FixAction.RestrictApp(pkg)) }) { Text(stringResource(R.string.action_restrict_background)) }
+                                    }
                                     TextButton(onClick = { vm.forceStop(pkg) }) { Text(stringResource(R.string.stop)) }
                                 }
                             }

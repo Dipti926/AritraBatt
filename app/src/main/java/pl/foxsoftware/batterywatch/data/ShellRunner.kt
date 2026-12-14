@@ -74,8 +74,8 @@ object ShizukuShell {
         )
         m.isAccessible = true
         val p = m.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
-        val out = p.inputStream.bufferedReader().use { it.readText() } +
-            p.errorStream.bufferedReader().use { it.readText() }
-        Result(p.waitFor(), out.trim())
+        // stdout i stderr naraz: czytane po kolei zakleszczały się przy dużym stderr
+        val r = ProcessOutput.collect(p)
+        Result(r.exitCode, (r.stdout + r.stderr).trim())
     }
 }
