@@ -9,6 +9,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.alpha
+import pl.foxsoftware.batterywatch.data.PreviousCycle
+import pl.foxsoftware.batterywatch.domain.PlanStep
+import pl.foxsoftware.batterywatch.domain.RepairPlan
+import pl.foxsoftware.batterywatch.domain.RepairPlanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -50,8 +60,15 @@ import java.util.Date
 @Composable
 fun DiagnosisScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
     val state by vm.diagnosis.collectAsState()
+    val snap by vm.snapshot.collectAsState()
+    val restricted by vm.restricted.collectAsState()
+    val applied by vm.applied.collectAsState()
+    val shizuku by vm.shizuku.collectAsState()
+    val marked by vm.markedDone.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     var expandedUid by rememberSaveable { mutableStateOf<Int?>(null) }
+    var showInfo by rememberSaveable { mutableStateOf(false) }
+    var confirmAll by remember { mutableStateOf<List<FixAction>?>(null) }
     LaunchedEffect(Unit) { if (state.report == null && !state.loading) vm.analyze() }
 
     LazyColumn(Modifier.padding(horizontal = 16.dp)) {
@@ -70,9 +87,39 @@ fun DiagnosisScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
             }
         }
         val r = state.report ?: return@LazyColumn
+        val plan = RepairPlanner.build(
+            state.findings,
+            r.screenOffPctPerHour.takeIf { r.screenOffTimeMs >= 3_600_000 },
+            snap, restricted,
+            applied.filter { it.kind == "shell" }.map { it.key }.toSet(),
+            marked, shizuku.granted,
+        )
+
+        item { PlanHeader(plan, state.previousCycle, onApplyAll = { confirmAll = plan.safeActions }) }
+        if (plan.steps.isEmpty()) item {
+            Text(
+                stringResource(R.string.plan_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
+        itemsIndexed(plan.steps, key = { _, s -> "step_" + s.finding.id }) { i, s ->
+            StepCard(i + 1, s, restricted, onAction, onMark = { vm.setMarkedDone(s.finding.id, it) })
+        }
+        if (plan.info.isNotEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.plan_info, plan.info.size) + if (showInfo) " ▲" else " ▼",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.fillMaxWidth().clickable { showInfo = !showInfo }.padding(top = 16.dp, bottom = 8.dp),
+                )
+            }
+            if (showInfo) items(plan.info, key = { "info_" + it.id }) { FindingCard(it, onAction) }
+        }
 
         item {
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionTitle(stringResource(R.string.plan_details))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile(
                     stringResource(R.string.diag_on_battery), fmt(r.timeOnBatteryMs), Modifier.weight(1f),
                     stringResource(R.string.diag_dropped, r.dischargedPctLower, r.dischargedPctUpper),
@@ -93,9 +140,6 @@ fun DiagnosisScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                 )
             }
         }
-
-        item { SectionTitle(stringResource(R.string.diag_findings, state.findings.size)) }
-        items(state.findings, key = { it.id }) { FindingCard(it, onAction) }
 
         item { SectionTitle(stringResource(R.string.diag_apps)) }
         item {
@@ -162,6 +206,133 @@ fun DiagnosisScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                     KeyValueRow(stringResource(R.string.diag_weak_cell), stringResource(R.string.diag_pct_time, r.cellPoorSignalPct))
                     KeyValueRow(stringResource(R.string.diag_multicast), fmt(r.wifiMulticastWakelockMs))
                     KeyValueRow(stringResource(R.string.diag_bt_scan), fmt(r.bluetoothScanMs))
+                }
+            }
+        }
+    }
+    confirmAll?.let { actions ->
+        AlertDialog(
+            onDismissRequest = { confirmAll = null },
+            title = { Text(stringResource(R.string.plan_apply_title)) },
+            text = {
+                Text(
+                    stringResource(R.string.plan_apply_text) + "\n\n" +
+                        actions.map { "• " + it.label.asString() }.joinToString("\n"),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.runAll(actions); confirmAll = null }) { Text(stringResource(R.string.confirm_run)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmAll = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}
+
+/** Nagłówek planu: zużycie przy zgaszonym ekranie teraz i po krokach, postęp, porównanie z poprzednim cyklem. */
+@Composable
+private fun PlanHeader(plan: RepairPlan, previous: PreviousCycle?, onApplyAll: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(stringResource(R.string.plan_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            plan.offRateNow?.let { now ->
+                Text(
+                    plan.offRateTarget?.let { stringResource(R.string.plan_rate_target, now, it) }
+                        ?: stringResource(R.string.plan_rate_now, now),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            plan.summary?.let {
+                Text(it.detail.asString(), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+            }
+            if (plan.steps.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.plan_progress, plan.doneCount, plan.steps.size),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                )
+                LinearProgressIndicator(
+                    progress = { plan.doneCount.toFloat() / plan.steps.size },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            val now = plan.offRateNow
+            if (previous != null && now != null) {
+                Text(
+                    stringResource(
+                        R.string.plan_compare,
+                        DateFormat.getDateInstance(DateFormat.SHORT).format(Date(previous.analyzedAt)), previous.offPctPerHour, now,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            } else if (plan.steps.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.plan_next_cycle),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+            if (plan.safeActions.isNotEmpty()) {
+                Button(onClick = onApplyAll, modifier = Modifier.padding(top = 12.dp)) {
+                    Text(stringResource(R.string.plan_apply_safe, plan.safeActions.size))
+                }
+            }
+        }
+    }
+}
+
+/** Jeden krok planu. Zrobione kroki zwijają się do tytułu. */
+@Composable
+private fun StepCard(number: Int, step: PlanStep, restricted: Set<String>, onAction: (FixAction) -> Unit, onMark: (Boolean) -> Unit) {
+    val f = step.finding
+    Card(Modifier.fillMaxWidth().padding(bottom = 8.dp).alpha(if (step.done) 0.6f else 1f)) {
+        Row(Modifier.padding(12.dp)) {
+            Text(
+                if (step.done) "✓" else "$number.",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (step.done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.width(28.dp),
+            )
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(if (step.done) R.string.plan_step_done else f.severity.label).uppercase(),
+                        color = if (step.done) MaterialTheme.colorScheme.primary else severityColor(f.severity),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    f.gainPctPerHour?.let {
+                        Text(
+                            stringResource(R.string.plan_gain, it),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+                Text(f.title.asString(), style = MaterialTheme.typography.titleSmall)
+                if (!step.done) {
+                    Text(f.detail.asString(), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+                    FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        f.actions.forEach { a ->
+                            if (a is FixAction.RestrictApp && a.packageName in restricted) {
+                                RestrictedLabel(Modifier.align(Alignment.CenterVertically))
+                            } else {
+                                OutlinedButton(onClick = { onAction(a) }) { Text(a.label.asString()) }
+                            }
+                        }
+                    }
+                }
+                // Krok ze stanem czytanym z telefonu nie ma przełącznika: zrobi się sam, gdy zmiana wejdzie w życie.
+                if (!step.detectable) {
+                    TextButton(onClick = { onMark(!step.done) }, modifier = Modifier.padding(top = 4.dp)) {
+                        Text(stringResource(if (step.done) R.string.plan_unmark else R.string.plan_mark_done))
+                    }
                 }
             }
         }

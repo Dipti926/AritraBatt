@@ -4,8 +4,10 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -36,6 +38,8 @@ class ChargingTrigger(context: Context, params: WorkerParameters) : CoroutineWor
         if (!ChargingMonitorService.start(ctx)) {
             prefs.lastAutoStartFailedAt = System.currentTimeMillis()
             notifyTapToStart(ctx)
+            // Zadanie się kończy; bez tego wyzwalacz wróciłby dopiero z HistoryWorkerem (≥15 min)
+            armAfterUnplug(ctx)
         }
         return Result.success()
     }
@@ -76,6 +80,30 @@ class ChargingTrigger(context: Context, params: WorkerParameters) : CoroutineWor
 
         fun disarm(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork(NAME)
+        }
+
+        private var unplugReceiver: BroadcastReceiver? = null
+
+        /**
+         * Uzbraja wyzwalacz po najbliższym odłączeniu ładowarki (po ręcznym „Stop” albo nieudanym starcie w tle).
+         * Odbiornik żyje tylko razem z procesem; gdy system go zabije, zrobi to HistoryWorker.
+         */
+        @Synchronized
+        fun armAfterUnplug(context: Context) {
+            if (unplugReceiver != null) return
+            val app = context.applicationContext
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, intent: Intent) {
+                    synchronized(this@Companion) {
+                        runCatching { app.unregisterReceiver(this) }
+                        if (unplugReceiver === this) unplugReceiver = null
+                    }
+                    ChargingPrefs(app).suppressedUntilUnplug = false
+                    arm(app)
+                }
+            }
+            unplugReceiver = receiver
+            app.registerReceiver(receiver, IntentFilter(Intent.ACTION_POWER_DISCONNECTED))
         }
     }
 }

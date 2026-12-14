@@ -28,6 +28,10 @@ data class Finding(
     val title: Txt,
     val detail: Txt,
     val actions: List<FixAction> = emptyList(),
+    /** Szacowany spadek zużycia przy zgaszonym ekranie po wykonaniu planu, w %/h; null = nie da się oszacować. */
+    val gainPctPerHour: Double? = null,
+    /** Aplikacja, której dotyczy ustalenie: kilka ustaleń jednej aplikacji ma wspólny, niesumowalny zysk. */
+    val appUid: Int? = null,
 )
 
 /** Bieżące ustawienia i stan telefonu potrzebne regułom. Null = nieznane. */
@@ -37,6 +41,8 @@ data class DeviceSnapshot(
     val wifiScanAlways: Boolean? = null,
     val bleScanAlways: Boolean? = null,
     val screenOffGestures: Boolean? = null,
+    /** Telefon ma ekran gestów przy zgaszonym ekranie OnePlus/OPPO ([FindingsEngine.ACTION_OPLUS_GESTURES]). */
+    val oplusGesturesAvailable: Boolean = false,
     val levelPct: Int? = null,
     val chargeCounterUah: Long? = null,
 )
@@ -48,6 +54,11 @@ object FindingsEngine {
     const val ACTION_DISPLAY_SETTINGS = "android.settings.DISPLAY_SETTINGS"
     const val ACTION_APP_DETAILS = "android.settings.APPLICATION_DETAILS_SETTINGS"
     const val ACTION_WIFI_SETTINGS = "android.settings.WIFI_SETTINGS"
+    const val ACTION_BLUETOOTH_SETTINGS = "android.settings.BLUETOOTH_SETTINGS"
+    /** Na większości telefonów otwiera ekran sieci komórkowej (preferowany typ sieci). */
+    const val ACTION_MOBILE_NETWORK = "android.settings.DATA_ROAMING_SETTINGS"
+    /** Ekran danych w tle dla jednej aplikacji (URI package:). */
+    const val ACTION_APP_BACKGROUND_DATA = "android.settings.IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS"
 
     /** Systemowe UID-y, których nie ma sensu "ograniczać". */
     private fun isSystemUid(uid: Int) = uid % 100_000 < 10_000
@@ -65,6 +76,9 @@ object FindingsEngine {
     ): List<Finding> {
         val out = mutableListOf<Finding>()
         val offH = r.screenOffTimeMs / 3_600_000.0
+        // mAh przy zgaszonym ekranie -> %/h, proporcjonalnie do zmierzonego spadku
+        val pctPerMah = if (r.screenOffDischargeMah > 0) r.screenOffPctPerHour / r.screenOffDischargeMah else 0.0
+        fun gain(mah: Double) = (mah * pctPerMah).takeIf { it >= 0.05 }
         val onH = r.screenOnTimeMs / 3_600_000.0
 
         // 1. Zużycie przy zgaszonym ekranie
@@ -75,14 +89,40 @@ object FindingsEngine {
                 rate > 0.8 -> Severity.MEDIUM
                 else -> null
             }
-            if (sev != null) out += Finding(
-                "screen_off_drain", sev,
-                txt(R.string.finding_screen_off_drain_title, rate),
-                txt(
-                    R.string.finding_screen_off_drain_detail,
-                    fmt(r.screenOffTimeMs), r.dischargedPctScreenOff, r.screenOffDischargeMah.roundToInt(),
-                ),
-            )
+            if (sev != null) {
+                val causes = screenOffCauses(r, appName, restrictablePackage)
+                val after = (rate - causes.sumOf { it.pctPerHour }).coerceAtLeast(0.0)
+                out += Finding(
+                    "screen_off_drain", sev,
+                    txt(R.string.finding_screen_off_drain_title, rate),
+                    joinTxt(
+                        txt(
+                            R.string.finding_screen_off_drain_detail,
+                            fmt(r.screenOffTimeMs), r.dischargedPctScreenOff, r.screenOffDischargeMah.roundToInt(),
+                        ),
+                        if (causes.isEmpty()) txt(R.string.finding_screen_off_no_app_causes) else joinTxt(
+                            txt(
+                                R.string.finding_screen_off_causes,
+                                Txt.Join(
+                                    causes.map { txt(R.string.screen_off_cause_item, it.name, it.pctPerHour, it.mah.roundToInt()) },
+                                    ", ",
+                                ),
+                            ),
+                            txt(R.string.finding_screen_off_after, after),
+                            // Aplikacje tłumaczą tylko część: reszta to modem, Wi-Fi, wybudzenia (osobne wnioski)
+                            if (after > 1.0) txt(R.string.finding_screen_off_rest) else null,
+                        ),
+                    ),
+                    causes.mapNotNull { c ->
+                        when {
+                            c.packageName != null -> FixAction.RestrictApp(c.packageName, txt(R.string.action_restrict_app, c.name))
+                            c.isFlashlight && device.oplusGesturesAvailable ->
+                                FixAction.OpenSettings(ACTION_OPLUS_GESTURES, txt(R.string.action_screen_off_gestures))
+                            else -> null
+                        }
+                    },
+                )
+            }
         }
 
         // 2. Ekran włączony
@@ -110,7 +150,7 @@ object FindingsEngine {
                 txt(R.string.finding_timeout_title, fmt(t)),
                 txt(R.string.finding_timeout_detail),
                 listOf(30_000, 60_000).map {
-                    FixAction.SetSystem("screen_off_timeout", it, txt(R.string.action_set_timeout, fmt(it.toLong())))
+                    FixAction.SetSystem("screen_off_timeout", it, txt(R.string.action_timeout_after, fmt(it.toLong())))
                 },
             )
         }
@@ -131,7 +171,11 @@ object FindingsEngine {
                             ?: txt(R.string.finding_flashlight_mah, f.mah.roundToInt()),
                         if (gesture || device.screenOffGestures == true) txt(R.string.finding_flashlight_gesture) else null,
                     ),
-                    listOf(FixAction.OpenSettings(ACTION_OPLUS_GESTURES, txt(R.string.action_screen_off_gestures))),
+                    // Na innych telefonach ten ekran nie istnieje i otworzyłyby się ogólne Ustawienia
+                    if (device.oplusGesturesAvailable) {
+                        listOf(FixAction.OpenSettings(ACTION_OPLUS_GESTURES, txt(R.string.action_screen_off_gestures)))
+                    } else emptyList(),
+                    gainPctPerHour = gain(f.mah),
                 )
             }
         }
@@ -194,6 +238,7 @@ object FindingsEngine {
                         fmt(app.backgroundMs), fmt(app.fgServiceMs), fmt(app.cpuUserMs + app.cpuSystemMs), app.wakeupAlarms,
                     ),
                     restrict,
+                    gainPctPerHour = gain(offMah), appUid = app.uid,
                 )
             } else if (app.wakeupAlarms > 50) {
                 out += Finding(
@@ -201,6 +246,32 @@ object FindingsEngine {
                     txt(R.string.finding_alarms_title, name, app.wakeupAlarms),
                     txt(R.string.finding_alarms_detail),
                     restrict,
+                    appUid = app.uid,
+                )
+            }
+            // GPS przy zgaszonym ekranie (Android nazywa składową "gnss", starsze wersje "gps")
+            (app.screenOffComponents["gnss"] ?: app.screenOffComponents["gps"])?.let { g ->
+                val ms = g.durationMs ?: 0
+                if (g.mah >= 5 || ms >= 10 * 60_000) out += Finding(
+                    "gps_${app.uid}", if (g.mah >= 20 || ms >= 30 * 60_000) Severity.MEDIUM else Severity.LOW,
+                    txt(R.string.finding_gps_title, name, fmt(ms)),
+                    txt(R.string.finding_gps_detail, g.mah.roundToInt()),
+                    listOfNotNull(
+                        packageOf(app.uid)?.let { FixAction.OpenSettings(ACTION_APP_DETAILS, txt(R.string.action_app_permissions, name), it) },
+                    ),
+                    gainPctPerHour = gain(g.mah), appUid = app.uid,
+                )
+            }
+            // Transmisja komórkowa przy zgaszonym ekranie
+            app.screenOffComponents["mobile_radio"]?.takeIf { it.mah >= 5 }?.let { m ->
+                out += Finding(
+                    "mobile_data_${app.uid}", if (m.mah >= 20) Severity.MEDIUM else Severity.LOW,
+                    txt(R.string.finding_mobile_data_title, name, m.mah.roundToInt()),
+                    txt(R.string.finding_mobile_data_detail, app.mobileRxBytes / (1024.0 * 1024)),
+                    listOfNotNull(
+                        packageOf(app.uid)?.let { FixAction.OpenSettings(ACTION_APP_BACKGROUND_DATA, txt(R.string.action_app_background_data, name), it) },
+                    ) + restrict,
+                    gainPctPerHour = gain(m.mah), appUid = app.uid,
                 )
             }
             if (app.chargingMah > 500) out += Finding(
@@ -222,6 +293,31 @@ object FindingsEngine {
             )
         }
 
+        // 7b. Sprzętowe źródła wybudzeń (wakelocki jądra i powody wybudzeń), każde z planem
+        if (onBattH > 1) for (s in WakeupSources.group(r.kernelWakelocks, r.wakeupReasons)) {
+            val perHour = s.wakeups / onBattH
+            if (perHour < 20 && s.longestMs < 20 * 60_000) continue
+            val alarmApps = if (s.source == WakeSource.ALARMS) {
+                r.apps.filter { !isSystemUid(it.uid) && it.wakeupAlarms >= 20 }.sortedByDescending { it.wakeupAlarms }.take(2)
+            } else emptyList()
+            out += Finding(
+                "wake_${s.source.name.lowercase()}",
+                if (perHour >= 60 || s.longestMs >= 60 * 60_000) Severity.MEDIUM else Severity.LOW,
+                txt(R.string.finding_wake_title, txt(s.source.label), s.wakeups, perHour),
+                joinTxt(
+                    txt(R.string.finding_wake_top, s.top.joinToString(", "), fmt(s.longestMs)),
+                    txt(s.source.plan),
+                    if (alarmApps.isNotEmpty()) txt(
+                        R.string.finding_wake_alarm_apps,
+                        alarmApps.joinToString(", ") { "${appName(it.uid)} (${it.wakeupAlarms}×)" },
+                    ) else null,
+                ),
+                wakeActions(s.source, device, alarmApps.mapNotNull { a ->
+                    restrictablePackage(a.uid)?.let { FixAction.RestrictApp(it, txt(R.string.action_restrict_app, appName(a.uid))) }
+                }),
+            )
+        }
+
         // 8. Kondycja baterii (przybliżenie z licznika ładunku)
         val level = device.levelPct
         val counter = device.chargeCounterUah
@@ -236,6 +332,51 @@ object FindingsEngine {
         }
 
         return out.sortedBy { it.severity.ordinal }
+    }
+
+    /** Aplikacja (albo latarka) jako przyczyna zużycia przy zgaszonym ekranie. */
+    data class OffCause(
+        val name: Txt, val mah: Double, val pctPerHour: Double, val packageName: String?, val isFlashlight: Boolean = false,
+    )
+
+    /**
+     * Do 3 największych przyczyn zużycia przy zgaszonym ekranie, z udziałem w %/h.
+     * Estymaty mAh przeliczamy proporcjonalnie do zmierzonego spadku, żeby suma nie przekroczyła rzeczywistego %/h.
+     */
+    fun screenOffCauses(
+        r: BatteryStatsReport,
+        appName: (Int) -> String,
+        restrictablePackage: (Int) -> String?,
+    ): List<OffCause> {
+        if (r.screenOffDischargeMah <= 0) return emptyList()
+        val pctPerMah = r.screenOffPctPerHour / r.screenOffDischargeMah
+        val flashlight = r.globalOnBatteryScreenOff("flashlight")?.mah ?: 0.0
+        val apps = r.apps.filter { !isSystemUid(it.uid) }.map { a ->
+            // Latarka to osobna przyczyna z osobnym planem (gest), więc nie liczymy jej aplikacji.
+            val mah = a.onBatteryScreenOffMah - (a.screenOffComponents["flashlight"]?.mah ?: 0.0)
+            OffCause(Txt.Raw(appName(a.uid)), mah, mah * pctPerMah, restrictablePackage(a.uid))
+        }
+        val all = apps + OffCause(txt(R.string.cause_flashlight), flashlight, flashlight * pctPerMah, null, isFlashlight = true)
+        // Ten sam próg co ustalenie "praca w tle": każda wymieniona przyczyna ma w planie swój krok.
+        return all.filter { it.mah > 10 && it.pctPerHour >= 0.05 }.sortedByDescending { it.mah }.take(3)
+    }
+
+    private fun wakeActions(source: WakeSource, device: DeviceSnapshot, restrictApps: List<FixAction>): List<FixAction> = when (source) {
+        WakeSource.MODEM -> listOf(FixAction.OpenSettings(ACTION_MOBILE_NETWORK, txt(R.string.action_mobile_network)))
+        WakeSource.WIFI -> listOf(FixAction.OpenSettings(ACTION_WIFI_SETTINGS, txt(R.string.action_wifi_settings)))
+        WakeSource.BLUETOOTH -> listOfNotNull(
+            if (device.bleScanAlways == true) {
+                FixAction.SetGlobal("ble_scan_always_enabled", 0, txt(R.string.action_disable_bt_scan))
+            } else null,
+            FixAction.OpenSettings(ACTION_BLUETOOTH_SETTINGS, txt(R.string.action_bluetooth_settings)),
+        )
+        WakeSource.SENSORS -> listOfNotNull(
+            if (device.oplusGesturesAvailable) {
+                FixAction.OpenSettings(ACTION_OPLUS_GESTURES, txt(R.string.action_screen_off_gestures))
+            } else null,
+            FixAction.OpenSettings(ACTION_DISPLAY_SETTINGS, txt(R.string.action_display_aod)),
+        )
+        WakeSource.ALARMS -> restrictApps
     }
 
     fun fmt(ms: Long): String {

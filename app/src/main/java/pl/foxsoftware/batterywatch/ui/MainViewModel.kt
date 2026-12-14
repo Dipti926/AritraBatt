@@ -32,6 +32,8 @@ import pl.foxsoftware.batterywatch.domain.TimePoint
 import pl.foxsoftware.batterywatch.data.LiveBattery
 import pl.foxsoftware.batterywatch.data.PermissionDeniedException
 import pl.foxsoftware.batterywatch.data.PermissionStatus
+import pl.foxsoftware.batterywatch.data.PlanPrefs
+import pl.foxsoftware.batterywatch.data.PreviousCycle
 import pl.foxsoftware.batterywatch.data.Plug
 import pl.foxsoftware.batterywatch.data.Sample
 import pl.foxsoftware.batterywatch.data.RestrictedAppsParser
@@ -60,6 +62,8 @@ data class DiagnosisState(
     val analyzedAt: Long? = null,
     /** UID -> pakiet, który wolno ograniczać; liczone raz na analizę (launcher i klawiatury czytane raz). */
     val restrictable: Map<Int, String> = emptyMap(),
+    /** Wynik z poprzedniego cyklu ładowania, do porównania „przed i po”. */
+    val previousCycle: PreviousCycle? = null,
 )
 
 data class ChargingDetail(
@@ -140,6 +144,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val stopped: StateFlow<Set<String>> = _stopped.asStateFlow()
 
     private val chargingDb = ChargingDb(app)
+    private val planPrefs = PlanPrefs(app)
+
+    /** Id ustaleń oznaczonych w planie naprawy jako zrobione (kroki, których stanu nie da się odczytać). */
+    private val _markedDone = MutableStateFlow(planPrefs.markedDone)
+    val markedDone: StateFlow<Set<String>> = _markedDone.asStateFlow()
     private val chargingPrefs = ChargingPrefs(app)
 
     /** Id sesji ładowania, gdy usługa monitorująca działa. */
@@ -238,9 +247,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val restrictable = names.restrictablePackages(report.apps.map { it.uid }, companions)
                 Triple(report, FindingsEngine.evaluate(report, snap, names::name, names::packageOf, restrictable::get), restrictable)
             }
+            val report = result.first
+            val now = System.currentTimeMillis()
+            val previous = planPrefs.record(
+                report.startClockTime, now,
+                report.screenOffPctPerHour.takeIf { report.screenOffTimeMs >= MIN_SCREEN_OFF_FOR_RATE_MS },
+            )
+            _markedDone.value = planPrefs.markedDone
             _diagnosis.value = DiagnosisState(
-                report = result.first, findings = result.second, analyzedAt = System.currentTimeMillis(),
-                restrictable = result.third,
+                report = report, findings = result.second, analyzedAt = now,
+                restrictable = result.third, previousCycle = previous,
             )
             refreshStopped()
         } catch (e: PermissionDeniedException) {
@@ -275,6 +291,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             str(R.string.msg_error, e.message.orEmpty())
         }
         refreshStatus()
+    }
+
+    /** Kilka zmian ustawień z planu naprawy po kolei; jeden komunikat na koniec. */
+    fun runAll(actions: List<FixAction>) = viewModelScope.launch {
+        val messages = actions.map { a ->
+            try {
+                executor.execute(a)
+            } catch (e: Exception) {
+                str(R.string.msg_error, e.message.orEmpty())
+            }
+        }
+        _message.value = messages.distinct().joinToString("\n")
+        refreshStatus()
+    }
+
+    fun setMarkedDone(findingId: String, done: Boolean) {
+        planPrefs.setMarked(findingId, done)
+        _markedDone.value = planPrefs.markedDone
     }
 
     fun forceStop(pkg: String) = viewModelScope.launch {
@@ -414,5 +448,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun consumeMessage() {
         _message.value = null
+    }
+
+    private companion object {
+        /** Krócej ekran zgaszony = %/h zbyt przypadkowy, żeby porównywać cykle. */
+        const val MIN_SCREEN_OFF_FOR_RATE_MS = 3_600_000L
     }
 }

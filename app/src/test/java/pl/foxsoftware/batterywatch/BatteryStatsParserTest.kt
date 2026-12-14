@@ -8,6 +8,12 @@ import pl.foxsoftware.batterywatch.data.BatteryStatsReport
 import pl.foxsoftware.batterywatch.domain.DeviceSnapshot
 import pl.foxsoftware.batterywatch.domain.FindingsEngine
 import pl.foxsoftware.batterywatch.domain.Severity
+import pl.foxsoftware.batterywatch.data.AppUsage
+import pl.foxsoftware.batterywatch.data.PowerComponent
+import pl.foxsoftware.batterywatch.domain.FixAction
+import pl.foxsoftware.batterywatch.domain.Txt
+import pl.foxsoftware.batterywatch.domain.WakeSource
+import pl.foxsoftware.batterywatch.domain.WakeupSources
 
 /** Zanonimizowany zrzut z OnePlus CPH2609 (Android 16), na którym zrobiono ręczną diagnozę. */
 class BatteryStatsParserTest {
@@ -88,6 +94,67 @@ class BatteryStatsParserTest {
         assertTrue(findings.any { it.id == "alarms_10442" })
         assertTrue(findings.any { it.id == "battery_health" })
         assertEquals(findings.sortedBy { it.severity.ordinal }, findings)
+    }
+
+    private val snapshot = DeviceSnapshot(bleScanAlways = true, oplusGesturesAvailable = true)
+
+    @Test
+    fun screenOffDrainListsCausesWithPlan() {
+        val causes = FindingsEngine.screenOffCauses(report, { "uid$it" }, { "pkg$it" })
+        assertEquals(3, causes.size)
+        assertEquals(causes.sortedByDescending { it.mah }, causes)
+        assertTrue("udział nie może przekroczyć zmierzonego %/h", causes.sumOf { it.pctPerHour } <= report.screenOffPctPerHour)
+        assertTrue("latarka jako osobna przyczyna", causes.any { it.name is Txt.Res && it.packageName == null })
+        assertTrue("aplikacja gestów liczona bez latarki", causes.none { it.name == Txt.Raw("uid10221") })
+
+        val f = FindingsEngine.evaluate(report, snapshot, { "uid$it" }, restrictablePackage = { "pkg$it" })
+            .first { it.id == "screen_off_drain" }
+        assertEquals(causes.count { it.packageName != null }, f.actions.count { it is FixAction.RestrictApp })
+        assertTrue("latarka prowadzi do gestów", f.actions.any { it is FixAction.OpenSettings && it.intentAction == FindingsEngine.ACTION_OPLUS_GESTURES })
+    }
+
+    @Test
+    fun wakeupSourcesAreClassified() {
+        fun c(n: String) = WakeupSources.classify(n)
+        assertEquals(WakeSource.MODEM, c("Abort: Pending Wakeup Sources: qcom_rx_wakelock"))
+        assertEquals(WakeSource.MODEM, c("-1 IRQ 384, glink-native-modem"))
+        assertEquals(WakeSource.MODEM, c("243 ipa"))
+        assertEquals(WakeSource.SENSORS, c("-1 IRQ 367, glink-native-adsp"))
+        assertEquals(WakeSource.BLUETOOTH, c("898000.qcom,qup_uart"))
+        assertEquals(WakeSource.WIFI, c("wlan_rx_wake"))
+        assertEquals(WakeSource.ALARMS, c("Abort: Pending Wakeup Sources: [timerfd]"))
+        assertEquals(WakeSource.ALARMS, c("271 pm8xxx_rtc_alarm"))
+        assertEquals(null, c("PowerManagerService.WakeLocks"))
+
+        assertEquals("qcom_rx_wakelock", WakeupSources.shortName("Abort: Pending Wakeup Sources: qcom_rx_wakelock"))
+        assertEquals("glink-native-modem", WakeupSources.shortName("-1 IRQ 384, glink-native-modem"))
+        assertEquals("alarmtimer.0.auto", WakeupSources.shortName("Abort: Callback failed on alarmtimer.0.auto in platform_pm_suspend+0x0 returned -16"))
+
+        val findings = FindingsEngine.evaluate(report, snapshot, { "uid$it" }, restrictablePackage = { "pkg$it" })
+        val modem = findings.first { it.id == "wake_modem" }
+        assertEquals(Severity.MEDIUM, modem.severity)
+        assertTrue(modem.actions.isNotEmpty())
+        val alarms = findings.first { it.id == "wake_alarms" }
+        assertTrue("plan alarmów ogranicza konkretne aplikacje", alarms.actions.any { it is FixAction.RestrictApp })
+        assertTrue(findings.any { it.id == "wake_sensors" })
+        assertTrue(findings.any { it.id == "wake_bluetooth" })
+    }
+
+    @Test
+    fun gpsAndMobileDataPerApp() {
+        val findings = FindingsEngine.evaluate(report, snapshot, { "uid$it" }, packageOf = { "pkg$it" })
+        val gps = findings.first { it.id == "gps_10119" }
+        assertEquals(FixAction.OpenSettings(FindingsEngine.ACTION_APP_DETAILS, gps.actions.first().label, "pkg10119"), gps.actions.first())
+
+        val app = AppUsage(
+            uid = 10999, uidLabel = "u0a999", totalMah = 30.0, onBatteryScreenOnMah = 0.0, onBatteryScreenOffMah = 30.0,
+            chargingMah = 0.0, screenOffComponents = mapOf("mobile_radio" to PowerComponent(25.0, null)),
+            mobileRxBytes = 50L * 1024 * 1024,
+        )
+        val f = FindingsEngine.evaluate(report.copy(apps = listOf(app)), snapshot, packageOf = { "pkg$it" }, restrictablePackage = { "pkg$it" })
+            .first { it.id == "mobile_data_10999" }
+        assertEquals(Severity.MEDIUM, f.severity)
+        assertEquals(listOf(FixAction.OpenSettings::class, FixAction.RestrictApp::class), f.actions.map { it::class })
     }
 
     @Test

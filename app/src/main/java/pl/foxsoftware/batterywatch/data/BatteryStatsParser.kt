@@ -66,6 +66,8 @@ data class BatteryStatsReport(
     val partialWakelocks: List<TimedEntry>,
     val kernelWakelocks: List<TimedEntry>,
     val wakeupReasons: List<TimedEntry>,
+    /** Chwila ostatniego resetu statystyk ("Start clock time"), czyli identyfikator cyklu ładowania; null, gdy brak. */
+    val startClockTime: String? = null,
 ) {
     val screenOffPctPerHour: Double
         get() = perHour(dischargedPctScreenOff.toDouble(), screenOffTimeMs)
@@ -219,6 +221,7 @@ object BatteryStatsParser {
             partialWakelocks = parseTimedSection(lines, "All partial wake locks:", "Wake lock ", hasOwner = true),
             kernelWakelocks = parseTimedSection(lines, "All kernel wake locks:", "Kernel Wake lock ", hasOwner = false),
             wakeupReasons = parseTimedSection(lines, "All wakeup reasons:", "Wakeup reason ", hasOwner = false),
+            startClockTime = header("Start clock time: ")?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 

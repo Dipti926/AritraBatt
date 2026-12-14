@@ -80,8 +80,20 @@ fun LiveScreen(vm: MainViewModel) {
             )
         }
 
-        SectionTitle(stringResource(R.string.live_chart_title, samples.size * 2 / 60))
-        LineChart(samples.map { it.dischargeMa.toFloat() }, minY = 0f, caption = stringResource(R.string.live_every_2s))
+        // Na ładowarce wykres pokazuje głównie prąd ładowania (wartości ujemne), więc „Pobór” byłby mylący
+        SectionTitle(
+            stringResource(
+                if (s.plugged != null) R.string.live_chart_title_charging else R.string.live_chart_title,
+                samples.size * 2 / 60,
+            ),
+        )
+        // Przy ładowaniu prąd jest ujemny: z minY = 0 wykres byłby płaską linią na zerze
+        val currents = samples.map { it.dischargeMa.toFloat() }
+        LineChart(
+            currents,
+            minY = if (currents.any { it < 0f }) null else 0f,
+            caption = stringResource(R.string.live_every_2s),
+        )
         Text(
             stringResource(R.string.live_note),
             style = MaterialTheme.typography.bodySmall,

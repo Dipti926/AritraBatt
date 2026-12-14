@@ -82,10 +82,12 @@ fun ActionsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                     )
                 }
                 FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        onAction(FixAction.OpenSettings(FindingsEngine.ACTION_OPLUS_GESTURES, txt(R.string.action_screen_off_gestures)))
-                    }) {
-                        Text(stringResource(R.string.act_gestures_btn))
+                    if (snap.oplusGesturesAvailable) {
+                        OutlinedButton(onClick = {
+                            onAction(FixAction.OpenSettings(FindingsEngine.ACTION_OPLUS_GESTURES, txt(R.string.action_screen_off_gestures)))
+                        }) {
+                            Text(stringResource(R.string.act_gestures_btn))
+                        }
                     }
                     OutlinedButton(onClick = {
                         onAction(FixAction.OpenSettings(FindingsEngine.ACTION_DISPLAY_SETTINGS, txt(R.string.action_display_aod)))

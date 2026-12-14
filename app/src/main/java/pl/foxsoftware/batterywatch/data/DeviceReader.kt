@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
@@ -18,6 +19,7 @@ import android.view.inputmethod.InputMethodManager
 import androidx.annotation.StringRes
 import pl.foxsoftware.batterywatch.R
 import pl.foxsoftware.batterywatch.domain.DeviceSnapshot
+import pl.foxsoftware.batterywatch.domain.FindingsEngine
 
 data class LiveBattery(
     val timestamp: Long,
@@ -159,13 +161,29 @@ class DeviceReader(private val context: Context) {
             screenOffTimeoutMs = Settings.System.getLong(cr, Settings.System.SCREEN_OFF_TIMEOUT, -1).takeIf { it > 0 },
             autoBrightness = Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, -1)
                 .takeIf { it >= 0 }?.let { it == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC },
-            wifiScanAlways = Settings.Global.getInt(cr, "wifi_scan_always_enabled", -1).takeIf { it >= 0 }?.let { it == 1 },
+            wifiScanAlways = wifiScanAlways(),
             bleScanAlways = Settings.Global.getInt(cr, "ble_scan_always_enabled", -1).takeIf { it >= 0 }?.let { it == 1 },
             screenOffGestures = Settings.System.getInt(cr, "oplus_screen_off_gesture_state", -1).takeIf { it >= 0 }?.let { it == 1 },
+            oplusGesturesAvailable = canOpen(FindingsEngine.ACTION_OPLUS_GESTURES),
             levelPct = live.levelPct,
             chargeCounterUah = live.chargeCounterUah,
         )
     }
+
+    /**
+     * Od Androida 11 to ustawienie trzyma moduł Wi-Fi, a `Settings.Global` bywa nieaktualne
+     * (np. po `cmd wifi set-scan-always-available`). Global zostaje tylko jako zapas.
+     */
+    @Suppress("DEPRECATION")
+    private fun wifiScanAlways(): Boolean? = try {
+        context.getSystemService(WifiManager::class.java)?.isScanAlwaysAvailable
+    } catch (_: Exception) {
+        null
+    } ?: Settings.Global.getInt(context.contentResolver, "wifi_scan_always_enabled", -1).takeIf { it >= 0 }?.let { it == 1 }
+
+    /** Czy jakaś aktywność obsługuje [action] (ekrany producenta, np. gesty OnePlus/OPPO). */
+    fun canOpen(action: String): Boolean =
+        context.packageManager.resolveActivity(Intent(action), PackageManager.MATCH_DEFAULT_ONLY) != null
 
     fun permissions(): PermissionStatus {
         fun granted(p: String) = context.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED

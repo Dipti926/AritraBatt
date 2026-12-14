@@ -204,6 +204,10 @@ class ChargingMonitorService : Service() {
         if (unplugged) {
             prefs.suppressedUntilUnplug = false
             ChargingTrigger.arm(this)
+        } else {
+            // Ręczny „Stop”: po zatrzymaniu usługi nikt nie słucha odłączenia, więc auto-start wróciłby
+            // dopiero z HistoryWorkerem
+            ChargingTrigger.armAfterUnplug(this)
         }
         wakeLock?.takeIf { it.isHeld }?.release()
         stopForeground(STOP_FOREGROUND_REMOVE)

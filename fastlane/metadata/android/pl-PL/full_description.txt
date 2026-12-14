@@ -6,7 +6,7 @@ Strażnik Baterii pokazuje, co naprawdę zużywa baterię, i pomaga ją oszczęd
 <ul>
 <li><b>Na żywo</b>: poziom, pobór prądu (mA/W), temperatura, tempo rozładowania i procesy najbardziej obciążające CPU (bieżąca lista z Shizuku, bez niego aplikacje wg zużycia baterii od ostatniego ładowania).</li>
 <li><b>Ładowanie</b>: monitor działający tylko na zasilaniu. Tempo w %/h, czas do 80% i 100%, szacowana pojemność baterii, moc szczytowa, wykrywanie przegrzania i dławienia, wykresy, historia z 30 dni i alerty.</li>
-<li><b>Diagnoza</b>: analiza batterystats od ostatniego ładowania (zużycie przy włączonym i zgaszonym ekranie, aplikacje, wakelocki, wybudzenia, sieć) z listą ustaleń posortowanych według wagi i gotowymi akcjami.</li>
+<li><b>Diagnoza</b>: plan naprawy z batterystats od ostatniego ładowania: ponumerowane kroki z szacowanym zyskiem w %/h i gotowymi akcjami, największe przyczyny zużycia przy zgaszonym ekranie, sprzętowe źródła wybudzeń i porównanie z poprzednim cyklem ładowania.</li>
 <li><b>Historia</b>: próbka co 15 minut przechowywana przez 30 dni, osobne tempo rozładowania dla ekranu zgaszonego i włączonego, wykresy z osią czasu i podsumowanie dzienne.</li>
 <li><b>Akcje</b>: automatyczna jasność, czas wygaszania, skanowanie w tle i ograniczanie aplikacji. Każda zmiana wymaga potwierdzenia i można ją cofnąć.</li>
 </ul>

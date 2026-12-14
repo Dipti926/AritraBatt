@@ -5,7 +5,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
+import pl.foxsoftware.batterywatch.data.AppUsage
 import pl.foxsoftware.batterywatch.data.BatteryStatsParser
+import pl.foxsoftware.batterywatch.data.PowerComponent
+import pl.foxsoftware.batterywatch.data.TimedEntry
 import pl.foxsoftware.batterywatch.domain.ChargeSummary
 import pl.foxsoftware.batterywatch.domain.ChargingAnalyzer
 import pl.foxsoftware.batterywatch.domain.DeviceSnapshot
@@ -72,6 +75,28 @@ class TranslationsTest {
         )
         val findings = FindingsEngine.evaluate(report, snapshot, { "App $it" }, { "com.example.gesture" }, { "com.example.app" })
         assertTrue("za mało ustaleń do sprawdzenia", findings.size >= 10)
+        assertRenders(findings.flatMap { f -> listOf(f.title, f.detail) + f.actions.map { it.label } })
+    }
+
+    /** Ścieżki, których nie uruchamia zrzut z CPH2609: dane komórkowe w tle, Wi-Fi w jądrze, zużycie bez winnych aplikacji. */
+    @Test
+    fun extraFindingsRenderInAllLanguages() {
+        val report = BatteryStatsParser.parse(javaClass.classLoader!!.getResource("batterystats_cph2609.txt")!!.readText())
+        val app = AppUsage(
+            uid = 10999, uidLabel = "u0a999", totalMah = 30.0, onBatteryScreenOnMah = 0.0, onBatteryScreenOffMah = 30.0,
+            chargingMah = 0.0, screenOffComponents = mapOf("mobile_radio" to PowerComponent(25.0, null)),
+            mobileRxBytes = 50L * 1024 * 1024,
+        )
+        val withData = report.copy(
+            apps = report.apps + app,
+            wakeupReasons = report.wakeupReasons + TimedEntry(null, "wlan_rx_wake", 1_800_000, 400),
+        )
+        val noApps = report.copy(apps = emptyList(), globalPower = emptyMap())
+        val findings = listOf(withData, noApps).flatMap {
+            FindingsEngine.evaluate(it, DeviceSnapshot(), { "App $it" }, { "com.example.app" }, { "com.example.app" })
+        }
+        val ids = findings.map { it.id }.toSet()
+        assertTrue(ids.containsAll(setOf("mobile_data_10999", "wake_wifi", "screen_off_drain")))
         assertRenders(findings.flatMap { f -> listOf(f.title, f.detail) + f.actions.map { it.label } })
     }
 

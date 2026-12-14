@@ -32,7 +32,7 @@ class ActionExecutor(private val context: Context) {
     private suspend fun execute(action: FixAction, label: String): String = when (action) {
         is FixAction.SetGlobal -> {
             val cr = context.contentResolver
-            val old = Settings.Global.getString(cr, action.key) ?: "0"
+            val old = Settings.Global.getString(cr, action.key) ?: UNSET
             try {
                 Settings.Global.putInt(cr, action.key, action.value)
                 log(label, "global", action.key, old)
@@ -48,7 +48,7 @@ class ActionExecutor(private val context: Context) {
                 str(R.string.msg_allow_modify_settings)
             } else {
                 val cr = context.contentResolver
-                val old = Settings.System.getString(cr, action.key) ?: "0"
+                val old = Settings.System.getString(cr, action.key) ?: UNSET
                 Settings.System.putInt(cr, action.key, action.value)
                 log(label, "system", action.key, old)
                 str(R.string.msg_done, label)
@@ -111,10 +111,10 @@ class ActionExecutor(private val context: Context) {
         val cr = context.contentResolver
         val msg = try {
             when (a.kind) {
-                "global" -> { Settings.Global.putString(cr, a.key, a.undoValue); str(R.string.msg_undone, a.description) }
+                "global" -> { Settings.Global.putString(cr, a.key, a.undoValue.takeIf { it != UNSET }); str(R.string.msg_undone, a.description) }
                 "system" -> {
                     if (!Settings.System.canWrite(context)) return str(R.string.msg_no_system_settings_perm)
-                    Settings.System.putString(cr, a.key, a.undoValue); str(R.string.msg_undone, a.description)
+                    Settings.System.putString(cr, a.key, a.undoValue.takeIf { it != UNSET }); str(R.string.msg_undone, a.description)
                 }
                 "shell" -> {
                     if (!ShizukuShell.hasPermission()) return str(R.string.msg_undo_needs_shizuku)
@@ -125,6 +125,9 @@ class ActionExecutor(private val context: Context) {
             }
         } catch (e: SecurityException) {
             return str(R.string.msg_no_permission, e.message.orEmpty())
+        } catch (e: IllegalArgumentException) {
+            // Walidator ustawienia odrzucił wartość (np. skasowanie klucza, który musi mieć wartość)
+            return str(R.string.msg_error, e.message.orEmpty())
         }
         save(history().filterNot { it.id == a.id })
         return msg
@@ -178,5 +181,8 @@ class ActionExecutor(private val context: Context) {
 
     private companion object {
         const val ACTION_APP_BATTERY_USAGE = "android.settings.VIEW_ADVANCED_POWER_USAGE_DETAIL"
+
+        /** Klucz nie był ustawiony przed zmianą: cofnięcie go kasuje (wraca wartość domyślna systemu), zamiast wpisywać 0. */
+        const val UNSET = "<unset>"
     }
 }

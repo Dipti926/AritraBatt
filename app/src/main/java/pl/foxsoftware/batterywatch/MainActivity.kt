@@ -68,7 +68,8 @@ class MainActivity : ComponentActivity() {
         // Gdy telefon już się ładuje, wyzwalacz odpali od razu (aplikacja jest na pierwszym planie, więc start usługi jest dozwolony)
         ChargingTrigger.arm(this)
         Shizuku.addRequestPermissionResultListener(shizukuListener)
-        handleIntent(intent)
+        // Po obrocie ekranu ten sam intent nie może nadpisać zakładki wybranej przez użytkownika
+        if (savedInstanceState == null) handleIntent(intent)
         setContent {
             val ctx = LocalContext.current
             val scheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
         if (intent.hasExtra(EXTRA_TAB)) vm.requestTab(intent.getIntExtra(EXTRA_TAB, 0))
         if (intent.getBooleanExtra(EXTRA_START_CHARGING_MONITOR, false)) vm.startChargingMonitor()
         intent.removeExtra(EXTRA_START_CHARGING_MONITOR)
+        intent.removeExtra(EXTRA_TAB)
     }
 
     companion object {

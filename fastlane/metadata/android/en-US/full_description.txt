@@ -6,7 +6,7 @@ BatteryWatch shows what is really draining your battery and helps you fix it. It
 <ul>
 <li><b>Live</b>: level, current draw (mA/W), temperature, drain rate and the processes using the most CPU (live list with Shizuku, otherwise apps by battery use since the last charge).</li>
 <li><b>Charging</b>: a monitor that runs only while plugged in. Rate in %/h, time to 80% and 100%, estimated battery capacity, peak power, overheating and thermal throttling detection, charts, 30-day history and alerts.</li>
-<li><b>Diagnosis</b>: batterystats analysis since the last charge (screen on/off drain, apps, wakelocks, wakeups, network) with findings sorted by severity and one-tap actions.</li>
+<li><b>Diagnosis</b>: a repair plan from batterystats since the last charge: numbered steps with the estimated gain in %/h and one-tap fixes, the biggest causes of screen-off drain, hardware wakeup sources and a comparison with the previous charge cycle.</li>
 <li><b>History</b>: a sample every 15 minutes kept for 30 days, separate drain rates for screen off and screen on, time-based charts and a per-day summary.</li>
 <li><b>Actions</b>: auto-brightness, screen timeout, background scanning and restricting apps. Every change is confirmed and can be undone.</li>
 </ul>

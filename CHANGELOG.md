@@ -5,7 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-15
+
+### Added
+- Diagnosis is now a "Repair plan". At the top: screen-off drain now and the estimate after the steps, progress ("Done: 2 of 6") and an "Apply settings" button that applies the reversible setting changes from the plan in one go, after confirmation (restricting apps is left to each step). Below it, numbered steps sorted by severity and estimated gain in %/h, each with its buttons. A step is marked done from the phone's real state (setting value, app restricted in background); steps that only open a settings screen can be marked done by hand. Findings without an action are under "Other findings", the tiles and raw data under "Detailed data".
+- Repair plan: after the next full charge, the plan compares screen-off drain with the previous charge cycle ("Previous charge cycle: 4.5%/h → now 2.1%/h"). The cycle is recognized by the stats reset time in batterystats; hand-made marks are cleared when a new cycle starts.
+- Diagnosis: the "Screen off" finding now names the three biggest causes (apps and the flashlight) with their share in %/h, estimates the drain without them, and has a "Restrict <app>" button for each. When apps explain only part of the drain, it points to the modem, Wi-Fi and wakeup findings.
+- Diagnosis: new per-app findings for GPS used with the screen off (opens the app's permissions to set location to "only while using") and for mobile data with the screen off (opens the app's background data screen, plus "Restrict in background").
+- Diagnosis: kernel wakelocks and wakeup reasons are grouped by hardware source (modem, Wi-Fi, Bluetooth, sensors, app alarms). Each group that wakes the phone often gets a finding with a step-by-step plan and buttons: mobile network settings, Wi-Fi or Bluetooth settings, Bluetooth scanning off, screen-off gestures and display settings, or "Restrict" for the apps with the most alarms.
+
 ### Changed
+- Live screen: while plugged in, the current chart is titled "Charging current" instead of "Current draw".
 - Without Shizuku, "Restrict in background" and "Stop" now open the app's own battery screen (Restricted / Don't allow and Force stop in one place) instead of the general App info page. Phones without that screen still get App info.
 - Apps that already have background work restricted show "Restricted in background" instead of the button, on the Actions and Diagnosis screens. The state is read with the existing DUMP permission (`dumpsys appops`), so no new permission or Shizuku is needed, and it refreshes when you come back from Settings.
 - The current home screen app (e.g. Moto App Launcher) no longer gets "Restrict in background" or "Stop", so the launcher cannot be stopped or restricted by accident. The same applies to the enabled keyboards (e.g. Gboard), since a stopped keyboard leaves you unable to type. On the Diagnosis screen "Stop" now follows the same exclusions as "Restrict" (system core, Google services, the launcher).
@@ -15,6 +25,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The default SMS app and the default phone app no longer get "Restrict in background" or "Stop", so messages and calls keep arriving. The same applies to apps with an enabled accessibility service (e.g. a call recorder) and to companion apps of paired devices (a watch or band app, Android Auto), read from `dumpsys companiondevice` with the existing DUMP permission.
 
 ### Fixed
+- Live screen: while charging, the current chart was a flat line at 0, because charging current is negative and the chart started at 0. The chart now includes negative values.
+- Charging monitor: after pressing "Stop", auto-start came back only with the next history sample (15 minutes or more, much later in Doze), so unplugging and plugging in again soon after did not start the monitor. The same happened after the system blocked a start in the background. Auto-start is now re-armed as soon as the charger is unplugged.
+- The "Wi-Fi scanning" switch on the Actions screen and the scanning finding read a setting that Android 11+ no longer keeps up to date, so the switch could show the wrong state and not move after being changed. The state now comes from the Wi-Fi service.
+- After opening the app from a notification, rotating the phone switched back to the notification's tab.
+- "Undo" for a setting that had no value before wrote 0 instead of restoring the system default.
+- The "Screen-off gestures" button, and the same action on the flashlight finding, opened the main Settings on phones other than OnePlus/OPPO. They are now shown only on phones that have this screen.
 - On phones that report the battery current in µA, small currents (below 20 mA, e.g. at 100% or in deep sleep) were read as mA, so 8 mA showed as 8000 mA on the Live screen, in the overlay, in History and in the charging monitor. The app now learns the unit from the readings and remembers it.
 - The direction of the current was taken from the battery status, so while plugged in (also at "Full") a phone using more than the charger gives was still shown as charging. The app now learns the sign convention of the phone (on battery, and confirmed once while charging) and shows the real direction; the Live screen labels it "Draw" in that case. Phones that always report a positive value keep the old behaviour.
 - Charging monitor: stopping it ("Stop" or unplugging) while it was taking a sample could still save that sample under no session (it stayed in the database forever) and bring back the removed monitor notification. Saving a sample and ending the session no longer overlap, and the session is ended only once.
@@ -83,6 +99,7 @@ First public release.
 - **History**: screen-on vs screen-off drain, sampled every 15 minutes.
 - **Actions**: brightness, timeout, background scanning, restricting apps. Every change can be undone.
 
+[1.4.0]: https://github.com/FoxSoftware-code/BatteryWatch/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/FoxSoftware-code/BatteryWatch/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/FoxSoftware-code/BatteryWatch/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/FoxSoftware-code/BatteryWatch/compare/v1.2.0...v1.3.0
