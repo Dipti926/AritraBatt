@@ -99,7 +99,8 @@
     <string name="finding_charging_heavy_title">%1$s works hard while charging (%2$d mAh)</string>
     <string name="finding_charging_heavy_detail">It doesn\'t drain the battery, but it heats it up while charging, which speeds up battery wear.</string>
     <string name="finding_wakelock_title">Wakelock %1$s: %2$s</string>
-    <string name="finding_wakelock_detail">%1$s (%2$d×). Audio/music playback is a normal reason.</string>
+    <string name="finding_wakelock_detail">%1$s (%2$d×).</string>
+    <string name="finding_wakelock_detail_audio">%1$s (%2$d×). Audio/music playback is a normal reason.</string>
     <string name="finding_health_title">The battery may have about %1$.0f%% of its capacity</string>
     <string name="finding_health_detail">Charge counter: %1$d mAh at %2$d%% → ~%3$d of %4$d mAh. This is an estimate; check Settings → Battery → Battery health.</string>
     <string name="note_temp_high_title">Very high temperature (%1$.1f °C)</string>

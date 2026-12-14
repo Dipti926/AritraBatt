@@ -99,7 +99,8 @@
     <string name="finding_charging_heavy_title">%1$s mocno pracuje podczas ładowania (%2$d mAh)</string>
     <string name="finding_charging_heavy_detail">Nie rozładowuje baterii, ale nagrzewa ją w trakcie ładowania, co przyspiesza jej zużycie.</string>
     <string name="finding_wakelock_title">Wakelock %1$s: %2$s</string>
-    <string name="finding_wakelock_detail">%1$s (%2$d×). Audio/odtwarzanie muzyki to normalny powód.</string>
+    <string name="finding_wakelock_detail">%1$s (%2$d×).</string>
+    <string name="finding_wakelock_detail_audio">%1$s (%2$d×). Audio/odtwarzanie muzyki to normalny powód.</string>
     <string name="finding_health_title">Bateria może mieć ok. %1$.0f%% pojemności</string>
     <string name="finding_health_detail">Licznik ładunku: %1$d mAh przy %2$d%% → ~%3$d z %4$d mAh. To przybliżenie; sprawdź Ustawienia → Bateria → Kondycja baterii.</string>
     <string name="note_temp_high_title">Bardzo wysoka temperatura (%1$.1f °C)</string>

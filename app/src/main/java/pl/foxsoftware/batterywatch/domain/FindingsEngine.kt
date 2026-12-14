@@ -214,7 +214,11 @@ object FindingsEngine {
             out += Finding(
                 "wl_${w.owner}_${w.name}", Severity.LOW,
                 txt(R.string.finding_wakelock_title, fmt(w.durationMs), uid?.let(appName) ?: w.owner),
-                txt(R.string.finding_wakelock_detail, w.name, w.count),
+                // Audio-wakelocki (AudioMix, AudioOffload, AudioIn…) to zwykle odtwarzanie – tylko wtedy to mówimy.
+                txt(
+                    if (w.name.startsWith("Audio")) R.string.finding_wakelock_detail_audio else R.string.finding_wakelock_detail,
+                    w.name, w.count,
+                ),
             )
         }
 
