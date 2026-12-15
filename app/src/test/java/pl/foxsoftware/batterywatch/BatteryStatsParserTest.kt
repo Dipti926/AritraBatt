@@ -96,7 +96,7 @@ class BatteryStatsParserTest {
         assertEquals(findings.sortedBy { it.severity.ordinal }, findings)
     }
 
-    private val snapshot = DeviceSnapshot(bleScanAlways = true, oplusGesturesAvailable = true)
+    private val snapshot = DeviceSnapshot(bleScanAlways = true, gesturesShortcut = FixAction.OpenSettings(FindingsEngine.ACTION_OPLUS_GESTURES, Txt.Raw("gesty")))
 
     @Test
     fun screenOffDrainListsCausesWithPlan() {

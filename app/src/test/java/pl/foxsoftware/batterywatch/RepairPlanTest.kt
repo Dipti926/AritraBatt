@@ -35,7 +35,9 @@ class RepairPlanTest {
 
     @Test
     fun realDumpSplitsIntoSummaryStepsAndInfo() {
-        val device = DeviceSnapshot(screenOffTimeoutMs = 1_800_000, autoBrightness = false, bleScanAlways = true, oplusGesturesAvailable = true)
+        val device = DeviceSnapshot(screenOffTimeoutMs = 1_800_000, autoBrightness = false, bleScanAlways = true,
+            gesturesShortcut = FixAction.OpenSettings(FindingsEngine.ACTION_OPLUS_GESTURES, Txt.Raw("gesty")),
+        )
         val findings = FindingsEngine.evaluate(report, device, { "uid$it" }, { "pkg$it" }, { "pkg$it" })
         val p = plan(findings, device, offRate = report.screenOffPctPerHour)
 

@@ -13,6 +13,7 @@ import pl.foxsoftware.batterywatch.domain.ChargeSummary
 import pl.foxsoftware.batterywatch.domain.ChargingAnalyzer
 import pl.foxsoftware.batterywatch.domain.DeviceSnapshot
 import pl.foxsoftware.batterywatch.domain.FindingsEngine
+import pl.foxsoftware.batterywatch.domain.FixAction
 import pl.foxsoftware.batterywatch.domain.Txt
 import pl.foxsoftware.batterywatch.domain.resolve
 import java.io.File
@@ -76,6 +77,29 @@ class TranslationsTest {
         val findings = FindingsEngine.evaluate(report, snapshot, { "App $it" }, { "com.example.gesture" }, { "com.example.app" })
         assertTrue("za mało ustaleń do sprawdzenia", findings.size >= 10)
         assertRenders(findings.flatMap { f -> listOf(f.title, f.detail) + f.actions.map { it.label } })
+    }
+
+    /** Bez skrótu do gestów ustalenie o latarce nie ma przycisku, tylko ścieżkę w menu danego producenta. */
+    @Test
+    fun flashlightWithoutShortcutPointsToVendorMenu() {
+        val report = BatteryStatsParser.parse(javaClass.classLoader!!.getResource("batterystats_cph2609.txt")!!.readText())
+        val expected = mapOf(
+            "samsung" to "Ruchy i gesty", "motorola" to "Moto", "Google" to "System → Gesty",
+            "Xiaomi" to "Skróty gestów", "Fairphone" to "wyszukiwarce Ustawień", null to "wyszukiwarce Ustawień",
+        )
+        for ((manufacturer, fragment) in expected) {
+            val f = FindingsEngine.evaluate(report, DeviceSnapshot(manufacturer = manufacturer), { "App $it" }, { "com.example.app" })
+                .first { it.id == "flashlight_screen_off" }
+            assertTrue("$manufacturer: przycisk bez skrótu", f.actions.isEmpty())
+            val pl = render(f.detail, "pl")
+            assertTrue("$manufacturer: \"$pl\"", pl.contains(fragment))
+        }
+        // Ze skrótem: przycisk zamiast tekstu o menu
+        val shortcut = FixAction.OpenSettings("android.intent.action.MAIN", Txt.Raw("Gesty Moto"), component = "com.motorola.actions/.Main")
+        val f = FindingsEngine.evaluate(report, DeviceSnapshot(gesturesShortcut = shortcut, manufacturer = "motorola"), { "App $it" }, { "com.example.app" })
+            .first { it.id == "flashlight_screen_off" }
+        assertEquals(listOf(shortcut), f.actions)
+        assertFalse(render(f.detail, "pl").contains("siekania"))
     }
 
     /** Ścieżki, których nie uruchamia zrzut z CPH2609: dane komórkowe w tle, Wi-Fi w jądrze, zużycie bez winnych aplikacji. */

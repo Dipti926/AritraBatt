@@ -2,6 +2,7 @@ package pl.foxsoftware.batterywatch.data
 
 import android.Manifest
 import android.app.AppOpsManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -19,7 +20,9 @@ import android.view.inputmethod.InputMethodManager
 import androidx.annotation.StringRes
 import pl.foxsoftware.batterywatch.R
 import pl.foxsoftware.batterywatch.domain.DeviceSnapshot
-import pl.foxsoftware.batterywatch.domain.FindingsEngine
+import pl.foxsoftware.batterywatch.domain.FixAction
+import pl.foxsoftware.batterywatch.domain.GestureShortcuts
+import pl.foxsoftware.batterywatch.domain.txt
 
 data class LiveBattery(
     val timestamp: Long,
@@ -172,7 +175,8 @@ class DeviceReader(private val context: Context) {
             wifiScanAlways = wifiScanAlways(),
             bleScanAlways = Settings.Global.getInt(cr, "ble_scan_always_enabled", -1).takeIf { it >= 0 }?.let { it == 1 },
             screenOffGestures = Settings.System.getInt(cr, "oplus_screen_off_gesture_state", -1).takeIf { it >= 0 }?.let { it == 1 },
-            oplusGesturesAvailable = canOpen(FindingsEngine.ACTION_OPLUS_GESTURES),
+            gesturesShortcut = gesturesShortcut(),
+            manufacturer = Build.MANUFACTURER,
             levelPct = live.levelPct,
             chargeCounterUah = live.chargeCounterUah,
         )
@@ -192,6 +196,34 @@ class DeviceReader(private val context: Context) {
     /** Czy jakaś aktywność obsługuje [action] (ekrany producenta, np. gesty OnePlus/OPPO). */
     fun canOpen(action: String): Boolean =
         context.packageManager.resolveActivity(Intent(action), PackageManager.MATCH_DEFAULT_ONLY) != null
+
+    /** Pierwszy kandydat z [GestureShortcuts], który na tym telefonie da się otworzyć. */
+    fun gesturesShortcut(): FixAction.OpenSettings? {
+        val pm = context.packageManager
+        for (c in GestureShortcuts.candidates) {
+            val label = txt(c.label)
+            val shortcut = when (c) {
+                is GestureShortcuts.Candidate.Action ->
+                    if (canOpen(c.action)) FixAction.OpenSettings(c.action, label) else null
+                is GestureShortcuts.Candidate.Component -> {
+                    val cn = ComponentName.unflattenFromString(c.component) ?: continue
+                    // Jawny komponent rozwiąże się nawet nieeksportowany, a wtedy start skończy się SecurityException
+                    val info = try {
+                        pm.getActivityInfo(cn, 0)
+                    } catch (_: PackageManager.NameNotFoundException) {
+                        null
+                    }
+                    if (info?.exported == true && info.isEnabled) FixAction.OpenSettings(Intent.ACTION_MAIN, label, component = c.component) else null
+                }
+                is GestureShortcuts.Candidate.LaunchPackage ->
+                    pm.getLaunchIntentForPackage(c.packageName)?.component?.let {
+                        FixAction.OpenSettings(Intent.ACTION_MAIN, label, component = it.flattenToString())
+                    }
+            }
+            if (shortcut != null) return shortcut
+        }
+        return null
+    }
 
     fun permissions(): PermissionStatus {
         fun granted(p: String) = context.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED

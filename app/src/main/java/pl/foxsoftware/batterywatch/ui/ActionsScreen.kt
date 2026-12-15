@@ -82,10 +82,8 @@ fun ActionsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                     )
                 }
                 FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (snap.oplusGesturesAvailable) {
-                        OutlinedButton(onClick = {
-                            onAction(FixAction.OpenSettings(FindingsEngine.ACTION_OPLUS_GESTURES, txt(R.string.action_screen_off_gestures)))
-                        }) {
+                    snap.gesturesShortcut?.let { shortcut ->
+                        OutlinedButton(onClick = { onAction(shortcut) }) {
                             Text(stringResource(R.string.act_gestures_btn))
                         }
                     }

@@ -68,6 +68,8 @@
     <string name="action_display_settings">Display settings (120 Hz, AOD)</string>
     <string name="action_timeout_after">Screen timeout %1$s</string>
     <string name="action_screen_off_gestures">Screen-off gestures</string>
+    <string name="action_moto_gestures">Moto gestures</string>
+    <string name="action_gestures">Gesture settings</string>
     <string name="action_wifi_settings">Wi-Fi settings</string>
     <string name="action_enable_bt_scan">Turn on Bluetooth scanning</string>
     <string name="action_disable_bt_scan">Turn off Bluetooth scanning</string>
@@ -93,6 +95,11 @@
     <string name="finding_flashlight_mah">%1$d mAh.</string>
     <string name="finding_flashlight_by">%1$d mAh, turned on by: %2$s.</string>
     <string name="finding_flashlight_gesture">Most likely a screen-off gesture turns it on in your pocket.</string>
+    <string name="gestures_hint_samsung">Check Settings → Advanced features → Motions and gestures, and the side button settings.</string>
+    <string name="gestures_hint_motorola">On Motorola the flashlight can be turned on by a chopping motion: Moto app → Gestures.</string>
+    <string name="gestures_hint_pixel">Check Settings → System → Gestures, including Quick Tap.</string>
+    <string name="gestures_hint_xiaomi">Check Settings → Additional settings → Gesture shortcuts.</string>
+    <string name="gestures_hint_generic">Look for "gestures" in Settings search: a screen-off gesture or a button shortcut may turn it on.</string>
     <string name="finding_connectivity_title">Unstable connection (network changes: %1$d)</string>
     <string name="finding_connectivity_detail">Wi-Fi was disconnected for %1$s and the cellular signal was weak %2$.0f%% of the time. Every switch wakes up the modem and the CPU. Turning off automatic Wi-Fi/mobile data switching (Wi-Fi assistant) and forgetting weak networks helps.</string>
     <string name="finding_multicast_title">Wi-Fi multicast held a wakelock for %1$s</string>

@@ -1,6 +1,7 @@
 package pl.foxsoftware.batterywatch.domain
 
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -72,6 +73,7 @@ class ActionExecutor(private val context: Context) {
         is FixAction.OpenSettings -> {
             val intent = Intent(action.intentAction)
             action.packageName?.let { intent.data = Uri.parse("package:$it") }
+            action.component?.let { intent.component = ComponentName.unflattenFromString(it) }
             open(intent)
             str(R.string.msg_opening, label)
         }
@@ -175,6 +177,9 @@ class ActionExecutor(private val context: Context) {
         try {
             context.startActivity(intent)
         } catch (_: ActivityNotFoundException) {
+            context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: SecurityException) {
+            // Aktywność producenta bywa nieeksportowana mimo sprawdzenia (np. po aktualizacji systemu)
             context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }

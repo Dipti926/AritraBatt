@@ -18,7 +18,13 @@ sealed interface FixAction {
     data class SetSystem(val key: String, val value: Int, override val label: Txt) : FixAction
     /** Wymaga Shizuku; bez niego [fallback]. */
     data class ShellCommand(val command: String, val undoCommand: String?, override val label: Txt, val fallback: FixAction?) : FixAction
-    data class OpenSettings(val intentAction: String, override val label: Txt, val packageName: String? = null) : FixAction
+    /** [component]: „pakiet/klasa”, gdy ekran nie ma własnej akcji (np. ekran gestów producenta). */
+    data class OpenSettings(
+        val intentAction: String,
+        override val label: Txt,
+        val packageName: String? = null,
+        val component: String? = null,
+    ) : FixAction
     data class RestrictApp(val packageName: String, override val label: Txt = txt(R.string.action_restrict_background)) : FixAction
 }
 
@@ -41,8 +47,10 @@ data class DeviceSnapshot(
     val wifiScanAlways: Boolean? = null,
     val bleScanAlways: Boolean? = null,
     val screenOffGestures: Boolean? = null,
-    /** Telefon ma ekran gestów przy zgaszonym ekranie OnePlus/OPPO ([FindingsEngine.ACTION_OPLUS_GESTURES]). */
-    val oplusGesturesAvailable: Boolean = false,
+    /** Skrót do ekranu gestów, który na tym telefonie się otwiera ([GestureShortcuts]); null = brak. */
+    val gesturesShortcut: FixAction.OpenSettings? = null,
+    /** Build.MANUFACTURER, do podpowiedzi, gdzie szukać gestów. */
+    val manufacturer: String? = null,
     val levelPct: Int? = null,
     val chargeCounterUah: Long? = null,
 )
@@ -116,8 +124,7 @@ object FindingsEngine {
                     causes.mapNotNull { c ->
                         when {
                             c.packageName != null -> FixAction.RestrictApp(c.packageName, txt(R.string.action_restrict_app, c.name))
-                            c.isFlashlight && device.oplusGesturesAvailable ->
-                                FixAction.OpenSettings(ACTION_OPLUS_GESTURES, txt(R.string.action_screen_off_gestures))
+                            c.isFlashlight -> device.gesturesShortcut
                             else -> null
                         }
                     },
@@ -170,11 +177,11 @@ object FindingsEngine {
                         who?.let { txt(R.string.finding_flashlight_by, f.mah.roundToInt(), it) }
                             ?: txt(R.string.finding_flashlight_mah, f.mah.roundToInt()),
                         if (gesture || device.screenOffGestures == true) txt(R.string.finding_flashlight_gesture) else null,
+                        // Bez przycisku: gdzie szukać gestów u tego producenta
+                        if (device.gesturesShortcut == null) txt(GestureShortcuts.hint(device.manufacturer)) else null,
                     ),
-                    // Na innych telefonach ten ekran nie istnieje i otworzyłyby się ogólne Ustawienia
-                    if (device.oplusGesturesAvailable) {
-                        listOf(FixAction.OpenSettings(ACTION_OPLUS_GESTURES, txt(R.string.action_screen_off_gestures)))
-                    } else emptyList(),
+                    // Tylko skrót, który na tym telefonie się otwiera; inaczej otworzyłyby się ogólne Ustawienia
+                    listOfNotNull(device.gesturesShortcut),
                     gainPctPerHour = gain(f.mah),
                 )
             }
@@ -371,9 +378,7 @@ object FindingsEngine {
             FixAction.OpenSettings(ACTION_BLUETOOTH_SETTINGS, txt(R.string.action_bluetooth_settings)),
         )
         WakeSource.SENSORS -> listOfNotNull(
-            if (device.oplusGesturesAvailable) {
-                FixAction.OpenSettings(ACTION_OPLUS_GESTURES, txt(R.string.action_screen_off_gestures))
-            } else null,
+            device.gesturesShortcut,
             FixAction.OpenSettings(ACTION_DISPLAY_SETTINGS, txt(R.string.action_display_aod)),
         )
         WakeSource.ALARMS -> restrictApps

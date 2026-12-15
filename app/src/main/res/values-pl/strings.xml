@@ -68,6 +68,8 @@
     <string name="action_display_settings">Ustawienia wyświetlacza (120 Hz, AOD)</string>
     <string name="action_timeout_after">Wygaszanie po %1$s</string>
     <string name="action_screen_off_gestures">Gesty przy zgaszonym ekranie</string>
+    <string name="action_moto_gestures">Gesty Moto</string>
+    <string name="action_gestures">Ustawienia gestów</string>
     <string name="action_wifi_settings">Ustawienia Wi-Fi</string>
     <string name="action_enable_bt_scan">Włącz skan Bluetooth</string>
     <string name="action_disable_bt_scan">Wyłącz skan Bluetooth</string>
@@ -93,6 +95,11 @@
     <string name="finding_flashlight_mah">%1$d mAh.</string>
     <string name="finding_flashlight_by">%1$d mAh, włączona przez: %2$s.</string>
     <string name="finding_flashlight_gesture">Najpewniej gest na zgaszonym ekranie odpala ją w kieszeni.</string>
+    <string name="gestures_hint_samsung">Sprawdź Ustawienia → Zaawansowane funkcje → Ruchy i gesty oraz ustawienia przycisku bocznego.</string>
+    <string name="gestures_hint_motorola">Na Motoroli latarkę włącza ruch „siekania”: aplikacja Moto → Gesty.</string>
+    <string name="gestures_hint_pixel">Sprawdź Ustawienia → System → Gesty, w tym Szybkie dotknięcie.</string>
+    <string name="gestures_hint_xiaomi">Sprawdź Ustawienia → Dodatkowe ustawienia → Skróty gestów.</string>
+    <string name="gestures_hint_generic">Wpisz „gesty” w wyszukiwarce Ustawień: latarkę może włączać gest przy zgaszonym ekranie albo skrót przycisku.</string>
     <string name="finding_connectivity_title">Niestabilna łączność (zmiany sieci: %1$d)</string>
     <string name="finding_connectivity_detail">Wi-Fi rozłączone przez %1$s, słaby sygnał komórkowy przez %2$.0f%% czasu. Każde przełączenie budzi modem i CPU. Pomaga wyłączenie przełączania Wi-Fi/sieć komórkowa (asystent Wi-Fi) i zapomnienie słabych sieci.</string>
     <string name="finding_multicast_title">Wi-Fi multicast trzymał wakelock %1$s</string>
