@@ -49,6 +49,13 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // Blok zależności w APK jest szyfrowany kluczem Google i nikt poza Google go nie odczyta.
+    // F-Droid oznacza go jako nieprzejrzysty, więc go nie dołączamy.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
 }
 
 kotlin {

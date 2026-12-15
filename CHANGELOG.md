@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- App icon: a shield with a lightning bolt (the app guards the battery against what drains it), adaptive, with a monochrome layer for themed icons (Android 13+). Before, the app used a system bitmap.
+- F-Droid metadata: icon and five screenshots in `fastlane/metadata/android/en-US/images`.
+
+### Changed
+- The release APK no longer contains the dependency info block, which only Google can read. F-Droid flags that block.
+
 ## [1.4.1] - 2026-12-15
 
 ### Added

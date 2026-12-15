@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tarcza z wyciętą błyskawicą: aplikacja chroni baterię przed procesami, które ją zużywają.
+     Siatka 108 dp, wszystko mieści się w bezpiecznej strefie 66 dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M54,24L78,32V54C78,68 67,79 54,85C41,79 30,68 30,54V32Z M57,36L44,58H53L50,74L64,50H55L59,36Z" />
+</vector>
