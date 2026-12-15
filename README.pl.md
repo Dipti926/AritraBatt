@@ -55,6 +55,17 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Zamiast budować samemu, możesz pobrać podpisany plik APK z zakładki [**Releases**](../../releases/latest). Po instalacji i tak trzeba uruchomić `setup_permissions.sh`.
 
+> Pobierz plik **`.apk`** z sekcji *Assets*, a nie „Source code (zip)” – archiwum z kodem nie da się zainstalować.
+> Komunikat **„Błąd podczas analizowania pakietu”** zwykle oznacza Androida starszego niż 12 albo niepełne pobranie pliku.
+> Ostrzeżenie **Play Protect** pojawia się przy każdej aplikacji spoza Sklepu Play; to nie jest wykryte zagrożenie.
+
+Od wersji 1.4.1 pliki APK w Releases budowane są automatycznie przez GitHub Actions z oznaczonego tagu, a do każdego dołączona jest suma SHA-256
+i [poświadczenie pochodzenia](../../attestations). Możesz sprawdzić, że plik powstał z kodu w tym repozytorium:
+
+```bash
+gh attestation verify BatteryWatch-*.apk --repo FoxSoftware-code/BatteryWatch
+```
+
 ### Uprawnienia
 
 Dane o baterii są w Androidzie chronione uprawnieniami systemowymi, których zwykła aplikacja nie może dostać.
@@ -85,6 +96,46 @@ Shizuku włącza też bieżącą listę **Top procesy** na ekranie Na żywo. And
 odczytać `dumpsys cpuinfo`, nawet z uprawnieniem `DUMP`, więc bez Shizuku ta sekcja pokazuje aplikacje
 według zużycia baterii od ostatniego ładowania.
 
+## FAQ
+
+**Czym to się różni od Ustawienia → Bateria albo AccuBattery / Battery Guru?**
+Wbudowany ekran i większość aplikacji pokazują procent zużycia na aplikację albo szacują kondycję baterii.
+Strażnik Baterii czyta pełny `dumpsys batterystats` i pokazuje *przyczyny*: kto trzyma wakelocki i budzi telefon
+przy zgaszonym ekranie, co działa w tle, ile zjada sieć komórkowa, latarka czy GPS. Do większości ustaleń jest gotowa,
+odwracalna akcja. Bez reklam, bez paywalla, bez internetu.
+
+**Ile baterii zużywa sama aplikacja?**
+Bardzo mało: dane na żywo odświeżają się tylko przy otwartym ekranie, historia to jedna próbka co 15 min (WorkManager,
+bez stałej usługi), monitor ładowania działa wyłącznie przy podłączonej ładowarce, a opcjonalna nakładka odświeża się tylko przy
+włączonym ekranie. Na telefonie autora to ok. 0,5%
+całego rozładowania. Możesz też zainstalować, przejrzeć diagnozę, zastosować poprawki i odinstalować.
+
+**Czy to bezpieczne? Uprawnienia przez ADB są mocne.**
+Tak, są mocne, dlatego kod jest otwarty, a aplikacja **nie ma uprawnienia `INTERNET`** – nie może niczego wysłać.
+Dane systemowe czyta `dumpsys` (`batterystats`, `appops`, `companiondevice`) tylko przy otwartej aplikacji; próbka
+historii co 15 min go nie wywołuje. Zmiany (`appops`, `am set-standby-bucket`, `am force-stop`, ustawienia) wykonują się
+dopiero po Twoim kliknięciu i potwierdzeniu. Z Shizuku polecenia działają jako użytkownik shell, który ma dostęp do sieci,
+więc tam gwarancją jest sam kod: stała lista poleceń, bez dowolnych danych wejściowych.
+APK z Releases da się zweryfikować (patrz [Instalacja](#ze-źródeł)). Przegląd kodu przez AI to pomoc, a nie dowód –
+model można zmanipulować tekstem w samym repozytorium.
+
+**Na moim Samsungu / Pixelu / Xiaomi nic się nie wyświetla.**
+Najczęściej brakuje uprawnień – uruchom `setup_permissions.sh` (sekcja [Uprawnienia](#uprawnienia)). Aplikacja była
+testowana głównie na OnePlus; jeśli po nadaniu uprawnień czegoś dalej brakuje, [zgłoś to](../../issues) z modelem i wersją Androida.
+
+**Jak aplikacja wykrywa np. latarkę włączoną w kieszeni?**
+`batterystats` liczy czas działania latarki przy zgaszonym ekranie. Gdy przekracza próg, Diagnoza pokazuje ustalenie
+„latarka przy zgaszonym ekranie” (wysoka waga powyżej 20 min) z nazwą aplikacji, która ją włączyła, a na OnePlus/OPPO wskazuje skrót do gestów
+przy zgaszonym ekranie, które mogą ją włączać.
+
+**Pojemność baterii w mAh to dokładny pomiar?**
+Nie – to szacunek z licznika ładunku, a nie model chemii ogniwa. Diagnoza nie potrzebuje dokładnych mAh: wakelocki,
+wybudzenia i czasy pracy to liczniki zdarzeń. Pomysły na lepsze szacowanie pojemności – mile widziane w issue lub PR.
+
+**Czy będzie w Sklepie Play / F-Droid / na iOS?**
+F-Droid jest w toku. Sklep Play: aplikacja opiera się na uprawnieniach nadawanych przez ADB, których sklep nie nada,
+więc większość funkcji i tak by stamtąd nie działała. iOS nie udostępnia aplikacjom danych tego typu, więc wersji na iPhone'a nie będzie.
+
 ## Struktura projektu
 
 ```
@@ -112,7 +163,7 @@ przed publikacją usuń z niego adresy e-mail i listę zainstalowanych aplikacji
 
 - Aplikacja nie łączy się z internetem i nie wysyła żadnych danych.
 - Każda zmiana ustawień wymaga potwierdzenia i zapisuje poprzednią wartość, więc można ją cofnąć z poziomu aplikacji.
-- Uprawnienia nadawane przez ADB są silne (`WRITE_SECURE_SETTINGS`, `DUMP`). Instaluj tylko APK zbudowane z tego kodu.
+- Uprawnienia nadawane przez ADB są silne (`WRITE_SECURE_SETTINGS`, `DUMP`). Instaluj tylko APK zbudowane z tego kodu albo z Releases (1.4.1+) zweryfikowane `gh attestation verify`.
 
 ## Zgłaszanie błędów
 

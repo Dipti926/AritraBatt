@@ -46,6 +46,17 @@ turns it into a readable diagnosis and suggests concrete fixes. Every fix can be
 
 Get the signed APK from [**Releases**](../../releases/latest), install it, then grant the permissions (see below).
 
+> Download the **`.apk`** file from *Assets*, not "Source code (zip)"; the source archive can't be installed.
+> **"There was a problem parsing the package"** usually means Android older than 12 or an incomplete download.
+> The **Play Protect** warning appears for every app installed outside the Play Store; it is not a detected threat.
+
+From version 1.4.1 on, Release APKs are built by GitHub Actions from a tagged commit and come with a SHA-256 checksum and a
+[build provenance attestation](../../attestations). You can check that a file was built from this repository:
+
+```bash
+gh attestation verify BatteryWatch-*.apk --repo FoxSoftware-code/BatteryWatch
+```
+
 ### Build from source
 
 ```bash
@@ -125,11 +136,51 @@ Look for issues labeled [`good first issue`](../../issues?q=is%3Aopen+label%3A%2
 or ask in [Discussions](../../discussions). When reporting a bug, include your phone model, Android
 version and what doesn't show up. Don't paste a full `batterystats` dump, because it contains personal data.
 
+## FAQ
+
+**How is this different from Settings → Battery, AccuBattery or Battery Guru?**
+The built-in screen and most apps show a percentage per app or estimate battery health. BatteryWatch reads the full
+`dumpsys batterystats` and shows *causes*: who holds wakelocks and wakes the phone with the screen off, what runs in the
+background, how much the cellular radio, flashlight or GPS use. Most findings come with a ready, reversible action.
+No ads, no paywall, no internet.
+
+**How much battery does the app itself use?**
+Very little: live data refreshes only while the screen is open, history is one sample every 15 min (WorkManager, no
+permanent service), the charging monitor runs only while plugged in, and the optional floating overlay refreshes only while the screen is on.
+On the author's phone it is about 0.5% of total
+drain. You can also install it, review the diagnosis, apply fixes and uninstall it.
+
+**Is it safe? The ADB permissions are powerful.**
+They are, which is why the code is open and the app has **no `INTERNET` permission**, so it can't send anything.
+System data is read with `dumpsys` (`batterystats`, `appops`, `companiondevice`) only while the app is open; the
+15-minute history sample doesn't call it. Changes (`appops`, `am set-standby-bucket`, `am force-stop`, settings) run
+only after you tap and confirm. With Shizuku, commands run as the shell user, which does have network access, so
+there the guarantee is the code itself: a fixed list of commands, no arbitrary input.
+Release APKs can be verified (see [Download](#download)). An AI code review helps but proves nothing: a model can be
+manipulated by text inside the repository itself.
+
+**Nothing shows up on my Samsung / Pixel / Xiaomi.**
+Usually the permissions are missing: run `setup_permissions.sh` (see [Grant permissions](#grant-permissions)). The app was
+mostly tested on OnePlus; if something is still missing after granting them, [report it](../../issues) with your model and Android version.
+
+**How does it detect, say, a flashlight turned on in a pocket?**
+`batterystats` counts flashlight time with the screen off. Above a threshold, Diagnosis shows a "flashlight with screen
+off" finding (high severity above 20 min) naming the app that turned it on, and on OnePlus/OPPO links to the screen-off
+gestures that can trigger it.
+
+**Is the capacity in mAh an exact measurement?**
+No, it's an estimate from the charge counter, not a model of the cell chemistry. The diagnosis doesn't need exact mAh:
+wakelocks, wakeups and run times are event counters. Ideas for a better capacity estimate are welcome as an issue or PR.
+
+**Will it be on Google Play / F-Droid / iOS?**
+F-Droid is in progress. Google Play: the app relies on permissions granted over ADB, which the Store can't grant, so
+most of it wouldn't work from there anyway. iOS doesn't give apps this kind of data, so there won't be an iPhone version.
+
 ## Security
 
 - The app doesn't connect to the internet and doesn't send any data.
 - Every settings change asks for confirmation and stores the previous value, so you can undo it from the app.
-- The ADB permissions are powerful (`WRITE_SECURE_SETTINGS`, `DUMP`). Only install APKs built from this source or downloaded from this repository's Releases.
+- The ADB permissions are powerful (`WRITE_SECURE_SETTINGS`, `DUMP`). Only install APKs built from this source, or Release APKs (1.4.1+) verified with `gh attestation verify`.
 
 ## License
 

@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- Release workflow: APKs in Releases are built by GitHub Actions from a version tag, with a SHA-256 checksum and a build provenance attestation (`gh attestation verify`).
+- README: FAQ (differences from the system screen and other apps, the app's own battery use, safety, capacity estimate, platforms) and install notes (which file to download, "problem parsing the package", Play Protect).
+
 ## [1.4.0] - 2026-12-15
 
 ### Added
