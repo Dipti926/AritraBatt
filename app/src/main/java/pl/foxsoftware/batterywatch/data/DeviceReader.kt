@@ -16,6 +16,7 @@ import android.os.Process
 import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
 import android.view.inputmethod.InputMethodManager
 import androidx.annotation.StringRes
 import pl.foxsoftware.batterywatch.R
@@ -179,6 +180,7 @@ class DeviceReader(private val context: Context) {
             manufacturer = Build.MANUFACTURER,
             levelPct = live.levelPct,
             chargeCounterUah = live.chargeCounterUah,
+            activeSims = activeSims(),
         )
     }
 
@@ -192,6 +194,17 @@ class DeviceReader(private val context: Context) {
     } catch (_: Exception) {
         null
     } ?: Settings.Global.getInt(context.contentResolver, "wifi_scan_always_enabled", -1).takeIf { it >= 0 }?.let { it == 1 }
+
+    /**
+     * Gotowe karty SIM (fizyczne i eSIM). getSimState(slot) nie wymaga READ_PHONE_STATE,
+     * w przeciwieństwie do SubscriptionManager. Null, gdy telefon nie ma modemu albo odczyt się nie uda.
+     */
+    private fun activeSims(): Int? = try {
+        val tm = context.getSystemService(TelephonyManager::class.java)
+        tm?.let { t -> (0 until t.activeModemCount).count { t.getSimState(it) == TelephonyManager.SIM_STATE_READY } }
+    } catch (_: Exception) {
+        null
+    }
 
     /** Czy jakaś aktywność obsługuje [action] (ekrany producenta, np. gesty OnePlus/OPPO). */
     fun canOpen(action: String): Boolean =

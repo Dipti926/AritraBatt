@@ -116,11 +116,12 @@ class TranslationsTest {
             wakeupReasons = report.wakeupReasons + TimedEntry(null, "wlan_rx_wake", 1_800_000, 400),
         )
         val noApps = report.copy(apps = emptyList(), globalPower = emptyMap())
-        val findings = listOf(withData, noApps).flatMap {
-            FindingsEngine.evaluate(it, DeviceSnapshot(), { "App $it" }, { "com.example.app" }, { "com.example.app" })
+        val weakSignal = report.copy(cellPoorSignalPct = 35.0, signalScanningMs = 2 * 3_600_000L)
+        val findings = listOf(withData, noApps, weakSignal).flatMap {
+            FindingsEngine.evaluate(it, DeviceSnapshot(activeSims = 2), { "App $it" }, { "com.example.app" }, { "com.example.app" })
         }
         val ids = findings.map { it.id }.toSet()
-        assertTrue(ids.containsAll(setOf("mobile_data_10999", "wake_wifi", "screen_off_drain")))
+        assertTrue(ids.containsAll(setOf("mobile_data_10999", "wake_wifi", "screen_off_drain", "weak_signal")))
         assertRenders(findings.flatMap { f -> listOf(f.title, f.detail) + f.actions.map { it.label } })
     }
 

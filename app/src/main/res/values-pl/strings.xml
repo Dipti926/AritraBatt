@@ -82,6 +82,7 @@
     <string name="action_app_permissions">Uprawnienia: %1$s</string>
     <string name="action_app_background_data">Dane w tle: %1$s</string>
     <string name="action_mobile_network">Sieć komórkowa</string>
+    <string name="action_airplane_settings">Tryb samolotowy i Wi-Fi</string>
     <string name="action_bluetooth_settings">Ustawienia Bluetooth</string>
     <string name="restricted_in_background">Ograniczona w tle</string>
     <string name="finding_screen_off_drain_title">Ekran zgaszony: %1$.1f%%/h (norma &lt; 1%%/h)</string>
@@ -102,6 +103,11 @@
     <string name="gestures_hint_generic">Wpisz „gesty” w wyszukiwarce Ustawień: latarkę może włączać gest przy zgaszonym ekranie albo skrót przycisku.</string>
     <string name="finding_connectivity_title">Niestabilna łączność (zmiany sieci: %1$d)</string>
     <string name="finding_connectivity_detail">Wi-Fi rozłączone przez %1$s, słaby sygnał komórkowy przez %2$.0f%% czasu. Każde przełączenie budzi modem i CPU. Pomaga wyłączenie przełączania Wi-Fi/sieć komórkowa (asystent Wi-Fi) i zapomnienie słabych sieci.</string>
+    <string name="finding_weak_signal_title">Słaby zasięg sieci komórkowej</string>
+    <string name="finding_weak_signal_detail">Sygnał był słaby przez %1$.0f%% czasu na baterii. Przy słabym sygnale modem nadaje mocniej i dłużej, a telefon częściej szuka lepszej stacji.</string>
+    <string name="finding_weak_signal_scanning">Telefon szukał sieci (brak zasięgu) przez %1$s.</string>
+    <string name="finding_weak_signal_dual_sim">Masz dwie aktywne karty SIM: każda osobno utrzymuje połączenie z siecią, więc przy słabym zasięgu bateria schodzi szybciej. Wyłącz tę, której akurat nie potrzebujesz (np. w domu albo na noc).</string>
+    <string name="finding_weak_signal_wifi_calling">Tam, gdzie zasięg jest słaby, a Wi-Fi dobre (np. w domu): włącz połączenia przez Wi-Fi w ustawieniach sieci komórkowej, a potem tryb samolotowy z ponownie włączonym Wi-Fi. Jeśli operator obsługuje połączenia przez Wi-Fi, rozmowy i SMS-y nadal dochodzą.</string>
     <string name="finding_multicast_title">Wi-Fi multicast trzymał wakelock %1$s</string>
     <string name="finding_multicast_detail">Zwykle to aplikacje wykrywające urządzenia w sieci (Chromecast, kamery, smart home).</string>
     <string name="finding_doze_title">Głęboki Doze tylko przez %1$.0f%% czasu zgaszonego ekranu</string>

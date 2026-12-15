@@ -82,6 +82,7 @@
     <string name="action_app_permissions">%1$s permissions</string>
     <string name="action_app_background_data">%1$s background data</string>
     <string name="action_mobile_network">Mobile network</string>
+    <string name="action_airplane_settings">Airplane mode and Wi-Fi</string>
     <string name="action_bluetooth_settings">Bluetooth settings</string>
     <string name="restricted_in_background">Restricted in background</string>
     <string name="finding_screen_off_drain_title">Screen off: %1$.1f%%/h (normal &lt; 1%%/h)</string>
@@ -102,6 +103,11 @@
     <string name="gestures_hint_generic">Look for "gestures" in Settings search: a screen-off gesture or a button shortcut may turn it on.</string>
     <string name="finding_connectivity_title">Unstable connection (network changes: %1$d)</string>
     <string name="finding_connectivity_detail">Wi-Fi was disconnected for %1$s and the cellular signal was weak %2$.0f%% of the time. Every switch wakes up the modem and the CPU. Turning off automatic Wi-Fi/mobile data switching (Wi-Fi assistant) and forgetting weak networks helps.</string>
+    <string name="finding_weak_signal_title">Weak cellular signal</string>
+    <string name="finding_weak_signal_detail">The signal was weak %1$.0f%% of the time on battery. With a weak signal the modem transmits harder and longer, and the phone searches for a better cell more often.</string>
+    <string name="finding_weak_signal_scanning">The phone searched for a network (no service) for %1$s.</string>
+    <string name="finding_weak_signal_dual_sim">You have two active SIM cards: each keeps its own connection to the network, so a weak signal costs more. Turn off the one you don\'t need at the moment (e.g. at home or at night).</string>
+    <string name="finding_weak_signal_wifi_calling">Where the signal is weak but Wi-Fi is good (e.g. at home): turn on Wi-Fi calling in the mobile network settings, then airplane mode with Wi-Fi back on. If your carrier supports Wi-Fi calling, calls and texts still come through.</string>
     <string name="finding_multicast_title">Wi-Fi multicast held a wakelock for %1$s</string>
     <string name="finding_multicast_detail">Usually apps that discover devices on the network (Chromecast, cameras, smart home).</string>
     <string name="finding_doze_title">Deep Doze only %1$.0f%% of screen-off time</string>

@@ -53,9 +53,16 @@ data class DeviceSnapshot(
     val manufacturer: String? = null,
     val levelPct: Int? = null,
     val chargeCounterUah: Long? = null,
+    /** Liczba gotowych kart SIM (fizycznych i eSIM); null = nieznana. */
+    val activeSims: Int? = null,
 )
 
 object FindingsEngine {
+
+    /** Słaby sygnał przez tyle % czasu na baterii daje ustalenie (dwa razy tyle: wysoka waga). */
+    const val WEAK_SIGNAL_PCT = 20.0
+    /** Szukanie sieci przez tyle % czasu na baterii daje ustalenie (trzy razy tyle: wysoka waga). */
+    const val SCANNING_PCT = 5.0
 
     const val ACTION_SCANNING_SETTINGS = "android.settings.LOCATION_SCANNING_SETTINGS"
     const val ACTION_OPLUS_GESTURES = "com.oplus.action.ScreenOffGestureList"
@@ -65,6 +72,7 @@ object FindingsEngine {
     const val ACTION_BLUETOOTH_SETTINGS = "android.settings.BLUETOOTH_SETTINGS"
     /** Na większości telefonów otwiera ekran sieci komórkowej (preferowany typ sieci). */
     const val ACTION_MOBILE_NETWORK = "android.settings.DATA_ROAMING_SETTINGS"
+    const val ACTION_AIRPLANE_MODE_SETTINGS = "android.settings.AIRPLANE_MODE_SETTINGS"
     /** Ekran danych w tle dla jednej aplikacji (URI package:). */
     const val ACTION_APP_BACKGROUND_DATA = "android.settings.IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS"
 
@@ -194,6 +202,24 @@ object FindingsEngine {
             txt(R.string.finding_connectivity_title, r.connectivityChanges),
             txt(R.string.finding_connectivity_detail, fmt(r.wifiDisconnectedMs), r.cellPoorSignalPct),
             listOf(FixAction.OpenSettings(ACTION_WIFI_SETTINGS, txt(R.string.action_wifi_settings))),
+        )
+        // 4b. Słaby zasięg: modem nadaje mocniej i dłużej, a bez zasięgu telefon szuka sieci
+        val scanningPct = if (r.timeOnBatteryMs > 0) r.signalScanningMs * 100.0 / r.timeOnBatteryMs else 0.0
+        if (onBattH > 1 && (r.cellPoorSignalPct >= WEAK_SIGNAL_PCT || scanningPct >= SCANNING_PCT)) out += Finding(
+            "weak_signal",
+            if (r.cellPoorSignalPct >= 2 * WEAK_SIGNAL_PCT || scanningPct >= 3 * SCANNING_PCT) Severity.HIGH else Severity.MEDIUM,
+            txt(R.string.finding_weak_signal_title),
+            joinTxt(
+                if (r.cellPoorSignalPct >= WEAK_SIGNAL_PCT) txt(R.string.finding_weak_signal_detail, r.cellPoorSignalPct) else null,
+                if (scanningPct >= SCANNING_PCT) txt(R.string.finding_weak_signal_scanning, fmt(r.signalScanningMs)) else null,
+                // Każda karta osobno trzyma połączenie z siecią, więc przy słabym zasięgu koszt rośnie
+                if ((device.activeSims ?: 0) >= 2) txt(R.string.finding_weak_signal_dual_sim) else null,
+                txt(R.string.finding_weak_signal_wifi_calling),
+            ),
+            listOf(
+                FixAction.OpenSettings(ACTION_MOBILE_NETWORK, txt(R.string.action_mobile_network)),
+                FixAction.OpenSettings(ACTION_AIRPLANE_MODE_SETTINGS, txt(R.string.action_airplane_settings)),
+            ),
         )
         if (r.wifiMulticastWakelockMs > 30 * 60_000) out += Finding(
             "multicast", Severity.LOW,

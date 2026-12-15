@@ -163,4 +163,59 @@ class BatteryStatsParserTest {
         assertEquals(60_000L, r.timeOnBatteryMs)
         assertEquals(0.0, BatteryStatsReport.perHour(5.0, 0), 0.0)
     }
+
+    /** Id zasobów zdań w opisie ustalenia, żeby sprawdzić, co do niego trafiło. */
+    private fun ids(t: Txt): List<Int> = when (t) {
+        is Txt.Res -> listOf(t.id)
+        is Txt.Join -> t.parts.flatMap(::ids)
+        is Txt.Raw -> emptyList()
+    }
+
+    @Test
+    fun weakSignalFromRealDump() {
+        // OnePlus 12R: RSRP poor 10,8% + very poor 0,6%, bez "Signal scanning time"
+        assertEquals(11.4, report.cellPoorSignalPct, 0.01)
+        assertEquals(0L, report.signalScanningMs)
+        val findings = FindingsEngine.evaluate(report, DeviceSnapshot(activeSims = 2), { "uid$it" })
+        assertTrue("11% słabego sygnału to jeszcze nie problem", findings.none { it.id == "weak_signal" })
+    }
+
+    @Test
+    fun weakSignalFromAospSignalLevels() {
+        // Pixel / AOSP: zamiast rozkładu RSRP są "Phone signal levels" i "Signal scanning time"
+        val aosp = dump.replace("Cellular Rx signal strength (RSRP):", "Cellular Rx signal strength (removed):")
+            .replace(
+                "  Connectivity changes: 2304\n",
+                "  Connectivity changes: 2304\n" +
+                    "  Phone signal levels:\n" +
+                    "    none 10m 0s 0ms (1,3%) 3x\n" +
+                    "    poor 3h 0m 0s 0ms (22,6%) 40x\n" +
+                    "    moderate 5h 0m 0s 0ms (37,7%) 50x\n" +
+                    "    good 5h 0m 0s 0ms (37,7%) 20x\n" +
+                    "  Signal scanning time: 1h 0m 0s 0ms\n",
+            )
+        val r = BatteryStatsParser.parse(aosp)
+        assertEquals(23.9, r.cellPoorSignalPct, 0.01)
+        assertEquals(3_600_000L, r.signalScanningMs)
+    }
+
+    @Test
+    fun weakSignalFindingWithDualSimAndScanning() {
+        val weak = report.copy(cellPoorSignalPct = 35.0, signalScanningMs = 2 * 3_600_000L)
+        val dual = FindingsEngine.evaluate(weak, DeviceSnapshot(activeSims = 2), { "uid$it" }).first { it.id == "weak_signal" }
+        // 2 h szukania sieci na 13 h baterii (15%) to już wysoka waga
+        assertEquals(Severity.HIGH, dual.severity)
+        assertTrue(ids(dual.detail).containsAll(listOf(R.string.finding_weak_signal_dual_sim, R.string.finding_weak_signal_scanning)))
+        assertEquals(
+            listOf(FindingsEngine.ACTION_MOBILE_NETWORK, FindingsEngine.ACTION_AIRPLANE_MODE_SETTINGS),
+            dual.actions.map { (it as FixAction.OpenSettings).intentAction },
+        )
+
+        val single = FindingsEngine.evaluate(report.copy(cellPoorSignalPct = 25.0), DeviceSnapshot(activeSims = 1), { "uid$it" })
+            .first { it.id == "weak_signal" }
+        assertEquals(Severity.MEDIUM, single.severity)
+        assertTrue(R.string.finding_weak_signal_dual_sim !in ids(single.detail))
+        assertTrue(R.string.finding_weak_signal_scanning !in ids(single.detail))
+        assertTrue(R.string.finding_weak_signal_wifi_calling in ids(single.detail))
+    }
 }

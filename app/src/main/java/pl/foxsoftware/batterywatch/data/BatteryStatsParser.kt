@@ -57,8 +57,13 @@ data class BatteryStatsReport(
     /** Udział czasu włączonego ekranu w kubełkach jasności: dark/dim/medium/light/bright -> %. */
     val brightnessPct: Map<String, Double>,
     val wifiDisconnectedMs: Long,
-    /** Udział czasu z sygnałem komórkowym "poor" + "very poor" (RSRP), w %. */
+    /**
+     * Udział czasu ze słabym sygnałem komórkowym, w %: "poor" + "very poor" z rozkładu RSRP,
+     * a gdy go nie ma (AOSP, Pixel) "none" + "poor" z "Phone signal levels".
+     */
     val cellPoorSignalPct: Double,
+    /** "Signal scanning time": telefon szukał sieci (brak zasięgu). 0, gdy zrzut tego nie podaje. */
+    val signalScanningMs: Long = 0,
     val bluetoothScanMs: Long,
     /** Estymata zużycia w podziale na komponenty: stan -> komponent -> wartość. Stan "total" = całość. */
     val globalPower: Map<String, Map<String, PowerComponent>>,
@@ -185,6 +190,15 @@ object BatteryStatsParser {
             for (l in lines.drop(rsrpIdx + 1).take(6)) {
                 r.find(l)?.let { poorPct += parseNumber(it.groupValues[2]) }
             }
+        } else {
+            // Format AOSP: "Phone signal levels:", potem "    none 1m 2s (0,5%) 10x", "    poor ..."
+            val levelsIdx = lines.indexOfFirst { it.trim() == "Phone signal levels:" }
+            if (levelsIdx >= 0) {
+                val r = Regex("""^\s+(none|poor) .*\(([\d.,]+)%\)""")
+                for (l in lines.drop(levelsIdx + 1).take(6)) {
+                    r.find(l)?.let { poorPct += parseNumber(it.groupValues[2]) }
+                }
+            }
         }
 
         val (globalPower, apps) = parseEstimatedPower(lines)
@@ -215,6 +229,8 @@ object BatteryStatsParser {
             brightnessPct = brightness,
             wifiDisconnectedMs = wifiDisconn,
             cellPoorSignalPct = poorPct,
+            signalScanningMs = lines.firstOrNull { it.trim().startsWith("Signal scanning time:") }
+                ?.let { parseDuration(it.substringAfter("Signal scanning time:").substringBefore("(")) } ?: 0L,
             bluetoothScanMs = headerDuration("Bluetooth scan time: "),
             globalPower = globalPower,
             apps = mergedApps.sortedByDescending { it.onBatteryMah },
