@@ -1,0 +1,1 @@
+Nowa ikona aplikacji: tarcza z błyskawicą, z wersją do ikon tematycznych w Androidzie 13+. Przygotowanie do F-Droid: ikona i zrzuty ekranu do opisu oraz APK bez bloku informacji o zależnościach.

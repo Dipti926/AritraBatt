@@ -1,0 +1,1 @@
+New app icon: a shield with a lightning bolt, with a themed-icon version for Android 13+. Prepared for F-Droid: listing icon and screenshots, and no dependency info block in the APK.
