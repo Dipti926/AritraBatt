@@ -86,6 +86,14 @@ Uprawnienia przetrwają restart telefonu. Trzeba je nadać ponownie tylko po odi
 > **„Wyłącz monitorowanie uprawnień”**. Bez tego system odrzuci polecenia ADB.
 > Po nadaniu uprawnień przełącznik można z powrotem wyłączyć.
 
+#### Bez komputera: Shizuku
+
+[Shizuku](https://shizuku.rikka.app/) da się uruchomić na samym telefonie przez **Debugowanie bezprzewodowe**
+(Opcje programisty), bez komputera. Udziel w Shizuku zgody Strażnikowi Baterii i dotknij **„Nadaj przez Shizuku”**
+na banerze „Brakuje uprawnień”: aplikacja wykona przez Shizuku te same polecenia co `setup_permissions.sh`.
+Uprawnienia zostają po wyłączeniu Shizuku i po restarcie. Nawet bez tego, dopóki Shizuku działa, Diagnoza czyta przez
+nie `dumpsys batterystats`, więc działa bez uprawnienia `DUMP`. Uwaga o OnePlus / OPPO / realme powyżej dotyczy też tej drogi.
+
 ### Shizuku (opcjonalnie)
 
 Gdy [Shizuku](https://shizuku.rikka.app/) działa, akcje **„Ogranicz w tle”** i **„Zatrzymaj”** wykonują się od razu
@@ -120,7 +128,8 @@ APK z Releases da się zweryfikować (patrz [Instalacja](#ze-źródeł)). Przegl
 model można zmanipulować tekstem w samym repozytorium.
 
 **Na moim Samsungu / Pixelu / Xiaomi nic się nie wyświetla.**
-Najczęściej brakuje uprawnień – uruchom `setup_permissions.sh` (sekcja [Uprawnienia](#uprawnienia)). Aplikacja była
+Najczęściej brakuje uprawnień – uruchom `setup_permissions.sh` (sekcja [Uprawnienia](#uprawnienia)) albo, bez komputera,
+uruchom Shizuku i dotknij „Nadaj przez Shizuku” (sekcja [Bez komputera](#bez-komputera-shizuku)). Aplikacja była
 testowana głównie na OnePlus; jeśli po nadaniu uprawnień czegoś dalej brakuje, [zgłoś to](../../issues) z modelem i wersją Androida.
 
 **Jak aplikacja wykrywa np. latarkę włączoną w kieszeni?**

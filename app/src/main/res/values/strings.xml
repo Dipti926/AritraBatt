@@ -27,6 +27,11 @@
     <string name="perm_missing_title">Missing permissions</string>
     <string name="perm_missing_text">Run setup_permissions.sh on a computer with the phone connected. On OnePlus, first enable „Disable permission monitoring” in Developer options.</string>
     <string name="perm_copy_adb">Copy adb commands</string>
+    <string name="perm_grant_shizuku">Grant via Shizuku</string>
+    <string name="perm_allow_shizuku">Allow Shizuku access to grant without a computer</string>
+    <string name="perm_no_computer">No computer? Start Shizuku (Google Play) via Wireless debugging and allow BatteryWatch access: the app then grants these permissions itself.</string>
+    <string name="perm_shizuku_done">Permissions granted. They stay after Shizuku is stopped.</string>
+    <string name="perm_shizuku_failed">The phone rejected: %1$s. On OnePlus / OPPO / realme enable „Disable permission monitoring” in Developer options and try again. Until then Diagnosis reads data through Shizuku.</string>
     <string name="plug_ac">charger</string>
     <string name="plug_usb">USB</string>
     <string name="plug_wireless">wireless</string>
@@ -167,7 +172,7 @@
     <string name="msg_plug_in">Plug in the charger – the monitor only works while charging.</string>
     <string name="msg_monitor_blocked">The system didn\'t allow starting the monitor.</string>
     <string name="msg_monitor_stopped">Monitor stopped until the charger is unplugged.</string>
-    <string name="err_permission_denied">The system denied access (missing %1$s). Run setup_permissions.sh on your computer.</string>
+    <string name="err_permission_denied">The system denied access (missing %1$s). Run setup_permissions.sh on your computer, or start Shizuku and allow BatteryWatch access.</string>
     <string name="err_analysis">Analysis failed: %1$s</string>
     <string name="channel_monitor">Charging monitor</string>
     <string name="channel_alerts">Charging alerts</string>

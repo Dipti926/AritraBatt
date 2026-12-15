@@ -45,6 +45,14 @@ data class PermissionStatus(
     val usageStats: Boolean,
 ) {
     val allAdbGranted get() = dump && batteryStats && writeSecureSettings && usageStats
+
+    /** Nazwy brakujących uprawnień nadawanych przez ADB (lub Shizuku), do komunikatu. */
+    fun missingAdb(): List<String> = buildList {
+        if (!dump) add("DUMP")
+        if (!batteryStats) add("BATTERY_STATS")
+        if (!writeSecureSettings) add("WRITE_SECURE_SETTINGS")
+        if (!usageStats) add("PACKAGE_USAGE_STATS")
+    }
 }
 
 /** Szczegóły zasilania i stanu baterii (część pól producenci podają, część nie). */

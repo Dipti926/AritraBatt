@@ -31,6 +31,7 @@ import pl.foxsoftware.batterywatch.domain.HistoryAnalyzer
 import pl.foxsoftware.batterywatch.domain.TimePoint
 import pl.foxsoftware.batterywatch.data.LiveBattery
 import pl.foxsoftware.batterywatch.data.PermissionDeniedException
+import pl.foxsoftware.batterywatch.data.PermissionSetup
 import pl.foxsoftware.batterywatch.data.PermissionStatus
 import pl.foxsoftware.batterywatch.data.PlanPrefs
 import pl.foxsoftware.batterywatch.data.PreviousCycle
@@ -323,6 +324,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun requestShizuku() {
         ShizukuShell.requestPermission()
+    }
+
+    /** Po zgodzie Shizuku Diagnoza, która wcześniej padła na braku DUMP, czyta już dane przez Shizuku. */
+    fun onShizukuResult() {
+        refreshStatus()
+        if (_shizuku.value.granted && _diagnosis.value.report == null && !_diagnosis.value.loading) analyze()
+    }
+
+    /** setup_permissions.sh bez komputera: te same polecenia przez Shizuku. */
+    fun grantPermissionsViaShizuku() = viewModelScope.launch {
+        val app = getApplication<Application>()
+        PermissionSetup.grantViaShizuku(app.packageName)
+        refreshStatus()
+        // O wyniku decyduje faktyczny stan uprawnień, nie kody wyjścia poleceń (pm grant bywa niekonsekwentny)
+        val missing = _permissions.value.missingAdb()
+        _message.value = if (missing.isEmpty()) {
+            str(R.string.perm_shizuku_done)
+        } else {
+            str(R.string.perm_shizuku_failed, missing.joinToString(", "))
+        }
+        if (missing.isEmpty()) analyze()
     }
 
     private fun designCapacityMah(): Int = _diagnosis.value.report?.estimatedCapacityMah?.takeIf { it > 0 } ?: 5500

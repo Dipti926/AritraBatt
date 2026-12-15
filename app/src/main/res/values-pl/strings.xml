@@ -27,6 +27,11 @@
     <string name="perm_missing_title">Brakuje uprawnień</string>
     <string name="perm_missing_text">Uruchom setup_permissions.sh na komputerze z podłączonym telefonem. Na OnePlus najpierw włącz w Opcjach programisty „Wyłącz monitorowanie uprawnień”.</string>
     <string name="perm_copy_adb">Kopiuj polecenia adb</string>
+    <string name="perm_grant_shizuku">Nadaj przez Shizuku</string>
+    <string name="perm_allow_shizuku">Udziel zgody Shizuku, żeby nadać bez komputera</string>
+    <string name="perm_no_computer">Bez komputera? Uruchom Shizuku (Google Play) przez Debugowanie bezprzewodowe i udziel zgody Strażnikowi Baterii: aplikacja sama nada te uprawnienia.</string>
+    <string name="perm_shizuku_done">Uprawnienia nadane. Zostają także po wyłączeniu Shizuku.</string>
+    <string name="perm_shizuku_failed">Telefon odrzucił: %1$s. Na OnePlus / OPPO / realme włącz w Opcjach programisty „Wyłącz monitorowanie uprawnień” i spróbuj ponownie. Do tego czasu Diagnoza czyta dane przez Shizuku.</string>
     <string name="plug_ac">ładowarka</string>
     <string name="plug_usb">USB</string>
     <string name="plug_wireless">indukcja</string>
@@ -167,7 +172,7 @@
     <string name="msg_plug_in">Podłącz ładowarkę – monitor działa tylko podczas ładowania.</string>
     <string name="msg_monitor_blocked">System nie pozwolił uruchomić monitora.</string>
     <string name="msg_monitor_stopped">Monitor zatrzymany do odłączenia ładowarki.</string>
-    <string name="err_permission_denied">System odmówił dostępu (brak %1$s). Uruchom setup_permissions.sh na komputerze.</string>
+    <string name="err_permission_denied">System odmówił dostępu (brak %1$s). Uruchom setup_permissions.sh na komputerze albo uruchom Shizuku i udziel zgody aplikacji.</string>
     <string name="err_analysis">Analiza nie powiodła się: %1$s</string>
     <string name="channel_monitor">Monitorowanie ładowania</string>
     <string name="channel_alerts">Alerty ładowania</string>

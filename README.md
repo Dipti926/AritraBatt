@@ -91,6 +91,15 @@ The permissions survive reboots. You only need to grant them again after uninsta
 > **"Disable permission monitoring"** in Developer options. Without it the system rejects the ADB commands.
 > You can turn the switch back off afterwards.
 
+#### Without a computer: Shizuku
+
+[Shizuku](https://shizuku.rikka.app/) can be started on the phone itself through **Wireless debugging**
+(Developer options), no computer needed. Allow BatteryWatch access in Shizuku, then tap **"Grant via Shizuku"** on the
+"Missing permissions" banner: the app runs the same commands as `setup_permissions.sh` through Shizuku. The permissions
+stay after Shizuku is stopped and after a reboot. Even before that, while Shizuku is running, Diagnosis reads
+`dumpsys batterystats` through it, so it works without the `DUMP` permission. The OnePlus / OPPO / realme note
+above applies here as well.
+
 ### Shizuku (optional)
 
 When [Shizuku](https://shizuku.rikka.app/) is running, **"Restrict in background"** and **"Force stop"** run directly
@@ -160,7 +169,8 @@ Release APKs can be verified (see [Download](#download)). An AI code review help
 manipulated by text inside the repository itself.
 
 **Nothing shows up on my Samsung / Pixel / Xiaomi.**
-Usually the permissions are missing: run `setup_permissions.sh` (see [Grant permissions](#grant-permissions)). The app was
+Usually the permissions are missing: run `setup_permissions.sh` (see [Grant permissions](#grant-permissions)), or,
+without a computer, start Shizuku and tap "Grant via Shizuku" (see [Without a computer](#without-a-computer-shizuku)). The app was
 mostly tested on OnePlus; if something is still missing after granting them, [report it](../../issues) with your model and Android version.
 
 **How does it detect, say, a flashlight turned on in a pocket?**
