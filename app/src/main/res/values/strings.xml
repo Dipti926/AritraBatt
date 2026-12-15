@@ -338,7 +338,7 @@
     <string name="act_timeout">Screen timeout: %1$s</string>
     <string name="act_bt_scan">Bluetooth scanning (always)</string>
     <string name="act_wifi_scan">Wi-Fi scanning (always)</string>
-    <string name="act_gestures_btn">Gestures (flashlight!)</string>
+    <string name="act_gestures_btn">Gestures</string>
     <string name="act_display_btn">Display / AOD</string>
     <string name="act_shizuku_title">Shizuku (restricting apps in the background)</string>
     <string name="shizuku_granted">Running with permission. App actions run directly.</string>
@@ -347,6 +347,7 @@
     <string name="shizuku_grant">Grant permission</string>
     <string name="act_apps">Apps (by battery usage)</string>
     <string name="act_app_sub">screen off %1$.0f mAh · background %2$s · alarms %3$d</string>
+    <string name="act_app_sub_no_alarms">screen off %1$.0f mAh · background %2$s</string>
     <string name="act_apps_after_diag">The app list appears after the analysis in the Diagnosis tab.</string>
     <string name="act_applied">Applied changes</string>
     <string name="act_none">None.</string>

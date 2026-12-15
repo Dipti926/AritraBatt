@@ -2,14 +2,16 @@ package pl.foxsoftware.batterywatch.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -22,6 +24,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pl.foxsoftware.batterywatch.R
 import pl.foxsoftware.batterywatch.domain.FindingsEngine
@@ -53,13 +57,19 @@ fun ActionsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                     )
                 }
                 Text(stringResource(R.string.act_timeout, snap.screenOffTimeoutMs?.let(::fmt) ?: "?"), Modifier.padding(top = 8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(15_000L, 30_000L, 60_000L, 120_000L, 300_000L).forEach { t ->
-                        FilterChip(
-                            selected = snap.screenOffTimeoutMs == t,
-                            onClick = { onAction(FixAction.SetSystem("screen_off_timeout", t.toInt(), txt(R.string.action_timeout_after, fmt(t)))) },
-                            label = { Text(fmt(t)) },
-                        )
+                // Jeden rząd, zaznaczona bieżąca wartość (wcześniej 10 min nie było na liście, a „5 min” spadało do drugiego rzędu)
+                // Własne przyciski o równej szerokości: SegmentedButton ma stały margines i przy dużej czcionce ucinał „10 min”
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TIMEOUTS.forEach { t ->
+                        val onClick = { onAction(FixAction.SetSystem("screen_off_timeout", t.toInt(), txt(R.string.action_timeout_after, fmt(t)))) }
+                        val label: @Composable RowScope.() -> Unit = { Text(fmt(t), maxLines = 1, softWrap = false) }
+                        val m = Modifier.weight(1f)
+                        val pad = PaddingValues(horizontal = 2.dp)
+                        if (snap.screenOffTimeoutMs == t) {
+                            FilledTonalButton(onClick, m, shape = MaterialTheme.shapes.small, contentPadding = pad, content = label)
+                        } else {
+                            OutlinedButton(onClick, m, shape = MaterialTheme.shapes.small, contentPadding = pad, content = label)
+                        }
                     }
                 }
                 SwitchRow(stringResource(R.string.act_bt_scan), snap.bleScanAlways) {
@@ -81,19 +91,16 @@ fun ActionsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                         ),
                     )
                 }
-                FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Równe przyciski w jednym rzędzie (gestów nie ma na każdym telefonie, wtedy są dwa)
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     snap.gesturesShortcut?.let { shortcut ->
-                        OutlinedButton(onClick = { onAction(shortcut) }) {
-                            Text(stringResource(R.string.act_gestures_btn))
-                        }
+                        ShortcutButton(stringResource(R.string.act_gestures_btn)) { onAction(shortcut) }
                     }
-                    OutlinedButton(onClick = {
+                    ShortcutButton(stringResource(R.string.act_display_btn)) {
                         onAction(FixAction.OpenSettings(FindingsEngine.ACTION_DISPLAY_SETTINGS, txt(R.string.action_display_aod)))
-                    }) {
-                        Text(stringResource(R.string.act_display_btn))
                     }
-                    OutlinedButton(onClick = { onAction(FixAction.OpenSettings(FindingsEngine.ACTION_WIFI_SETTINGS, Txt.Raw("Wi-Fi"))) }) {
-                        Text("Wi-Fi")
+                    ShortcutButton("Wi-Fi") {
+                        onAction(FixAction.OpenSettings(FindingsEngine.ACTION_WIFI_SETTINGS, Txt.Raw("Wi-Fi")))
                     }
                 }
             }
@@ -122,26 +129,26 @@ fun ActionsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
         if (report != null) {
             SectionTitle(stringResource(R.string.act_apps))
             Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    report.apps.mapNotNull { a -> diagnosis.restrictable[a.uid]?.let { a to it } }
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    val rows = report.apps.mapNotNull { a -> diagnosis.restrictable[a.uid]?.let { a to it } }
                         .filter { it.first.onBatteryMah >= 1 && it.second !in stopped }
                         .take(15)
-                        .forEach { (a, pkg) ->
-                            Column(Modifier.padding(vertical = 4.dp)) {
-                                KeyValueRow(
-                                    vm.names.name(a.uid), "%.0f mAh".format(a.onBatteryMah),
-                                    stringResource(R.string.act_app_sub, a.onBatteryScreenOffMah, fmt(a.backgroundMs), a.wakeupAlarms),
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (pkg in restricted) {
-                                        RestrictedLabel(Modifier.padding(horizontal = 12.dp))
-                                    } else {
-                                        TextButton(onClick = { onAction(FixAction.RestrictApp(pkg)) }) { Text(stringResource(R.string.action_restrict_background)) }
-                                    }
-                                    TextButton(onClick = { vm.forceStop(pkg) }) { Text(stringResource(R.string.stop)) }
-                                }
-                            }
-                        }
+                    rows.forEachIndexed { i, (a, pkg) ->
+                        if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        AppRow(
+                            name = vm.names.name(a.uid),
+                            mah = "%.0f mAh".format(a.onBatteryMah),
+                            // Alarmy tylko, gdy są: bez nich linia mieści się w jednym wierszu
+                            sub = if (a.wakeupAlarms > 0) {
+                                stringResource(R.string.act_app_sub, a.onBatteryScreenOffMah, fmt(a.backgroundMs), a.wakeupAlarms)
+                            } else {
+                                stringResource(R.string.act_app_sub_no_alarms, a.onBatteryScreenOffMah, fmt(a.backgroundMs))
+                            },
+                            restricted = pkg in restricted,
+                            onRestrict = { onAction(FixAction.RestrictApp(pkg)) },
+                            onStop = { vm.forceStop(pkg) },
+                        )
+                    }
                 }
             }
         } else {
@@ -155,6 +162,36 @@ fun ActionsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                 Text(a.description, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = { vm.undo(a) }) { Text(stringResource(R.string.undo)) }
             }
+        }
+    }
+}
+
+private val TIMEOUTS = listOf(30_000L, 60_000L, 120_000L, 300_000L, 600_000L)
+
+@Composable
+private fun RowScope.ShortcutButton(label: String, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) {
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Nazwa i mAh w jednym wierszu, statystyki pod spodem, przyciski wyrównane do lewej krawędzi tekstu. */
+@Composable
+private fun AppRow(name: String, mah: String, sub: String, restricted: Boolean, onRestrict: () -> Unit, onStop: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(mah, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        }
+        Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            val compact = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
+            if (restricted) {
+                RestrictedLabel()
+            } else {
+                TextButton(onClick = onRestrict, contentPadding = compact) { Text(stringResource(R.string.action_restrict_background)) }
+            }
+            TextButton(onClick = onStop, contentPadding = compact) { Text(stringResource(R.string.stop)) }
         }
     }
 }

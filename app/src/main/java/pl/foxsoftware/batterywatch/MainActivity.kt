@@ -107,12 +107,16 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * Własne wektory 24 dp: systemowe android.R.drawable to bitmapy różnej wielkości i z różnym marginesem
+ * (u producentów inne), przez co ikona ładowania była malutka, a jej podpis podjeżdżał wyżej.
+ */
 private enum class Tab(val label: Int, val icon: Int) {
-    LIVE(R.string.tab_live, android.R.drawable.ic_menu_recent_history),
-    CHARGING(R.string.tab_charging, android.R.drawable.ic_lock_idle_charging),
-    DIAGNOSIS(R.string.tab_diagnosis, android.R.drawable.ic_menu_search),
-    HISTORY(R.string.tab_history, android.R.drawable.ic_menu_my_calendar),
-    ACTIONS(R.string.tab_actions, android.R.drawable.ic_menu_manage),
+    LIVE(R.string.tab_live, R.drawable.ic_tab_live),
+    CHARGING(R.string.tab_charging, R.drawable.ic_tab_charging),
+    DIAGNOSIS(R.string.tab_diagnosis, R.drawable.ic_tab_diagnosis),
+    HISTORY(R.string.tab_history, R.drawable.ic_tab_history),
+    ACTIONS(R.string.tab_actions, R.drawable.ic_tab_actions),
 }
 
 @Composable

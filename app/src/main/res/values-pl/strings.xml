@@ -338,8 +338,8 @@
     <string name="act_timeout">Wygaszanie ekranu: %1$s</string>
     <string name="act_bt_scan">Skanowanie Bluetooth (zawsze)</string>
     <string name="act_wifi_scan">Skanowanie Wi-Fi (zawsze)</string>
-    <string name="act_gestures_btn">Gesty (latarka!)</string>
-    <string name="act_display_btn">Wyświetlacz / AOD</string>
+    <string name="act_gestures_btn">Gesty</string>
+    <string name="act_display_btn">Ekran / AOD</string>
     <string name="act_shizuku_title">Shizuku (ograniczanie aplikacji w tle)</string>
     <string name="shizuku_granted">Działa i ma uprawnienie. Akcje na aplikacjach wykonują się bezpośrednio.</string>
     <string name="shizuku_no_perm">Działa, ale brak zgody dla tej aplikacji.</string>
@@ -347,6 +347,7 @@
     <string name="shizuku_grant">Udziel zgody</string>
     <string name="act_apps">Aplikacje (wg zużycia na baterii)</string>
     <string name="act_app_sub">zgaszony ekran %1$.0f mAh · w tle %2$s · alarmy %3$d</string>
+    <string name="act_app_sub_no_alarms">zgaszony ekran %1$.0f mAh · w tle %2$s</string>
     <string name="act_apps_after_diag">Lista aplikacji pojawi się po analizie w zakładce Diagnoza.</string>
     <string name="act_applied">Wprowadzone zmiany</string>
     <string name="act_none">Brak.</string>
