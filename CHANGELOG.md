@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-15
+
 ### Added
 - Diagnosis: new "Weak cellular signal" finding when the signal was weak at least 20% of the time on battery (high severity from 40%), or when the phone searched for a network at least 5% of the time (high from 15%). It explains why a weak signal drains the battery. With two active SIM cards it suggests turning off the one you don't need at the moment. It also suggests Wi-Fi calling plus airplane mode with Wi-Fi where the signal is weak but Wi-Fi is good, and has buttons for mobile network and airplane mode settings. The SIM count comes from the SIM state, so no new permission is needed. Phones without the RSRP breakdown (AOSP, Pixel) are read from "Phone signal levels" and "Signal scanning time".
 - The gestures shortcut (flashlight with the screen off, sensor wakeups, Actions screen) is no longer OnePlus/OPPO only. The app checks the phone for a gestures screen it can really open: OnePlus/OPPO/realme screen-off gestures, Moto Actions on Motorola, Settings → Gestures on Pixel and other AOSP-based phones. Where none opens, the flashlight finding names the menu path for that brand instead (Samsung: Advanced features → Motions and gestures; Motorola: Moto app → Gestures; Pixel; Xiaomi; or a hint to search Settings for "gestures").
@@ -111,6 +113,7 @@ First public release.
 - **History**: screen-on vs screen-off drain, sampled every 15 minutes.
 - **Actions**: brightness, timeout, background scanning, restricting apps. Every change can be undone.
 
+[1.4.1]: https://github.com/FoxSoftware-code/BatteryWatch/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/FoxSoftware-code/BatteryWatch/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/FoxSoftware-code/BatteryWatch/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/FoxSoftware-code/BatteryWatch/compare/v1.3.0...v1.3.1
