@@ -179,6 +179,7 @@ fun ChargingScreen(vm: MainViewModel) {
                 TextButton(onClick = { vm.deleteChargingSession(d.session.id) }) { Text(stringResource(R.string.ch_delete_session)) }
             }
         }
+        ExportCsvButton("charging", vm::exportCharging, Modifier.padding(top = 8.dp))
     }
 }
 

@@ -167,6 +167,8 @@
     <string name="note_capacity_detail_counter">From the charge added between %1$d%% and %2$d%% (charge counter). A single measurement can be off by ±10%%; see the average of several sessions.</string>
     <string name="note_capacity_detail_integral">From the charge added between %1$d%% and %2$d%% (current integral, less accurate). A single measurement can be off by ±10%%; see the average of several sessions.</string>
     <string name="msg_done">Done: %1$s</string>
+    <string name="export_csv">Export CSV</string>
+    <string name="msg_exported">Saved</string>
     <string name="msg_error">Error: %1$s</string>
     <string name="msg_no_write_secure">Missing WRITE_SECURE_SETTINGS permission (run setup_permissions.sh)</string>
     <string name="msg_allow_modify_settings">Allow modifying system settings and try again</string>

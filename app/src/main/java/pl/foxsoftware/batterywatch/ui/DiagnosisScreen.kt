@@ -141,7 +141,10 @@ fun DiagnosisScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
             }
         }
 
-        item { SectionTitle(stringResource(R.string.diag_apps)) }
+        item {
+            SectionTitle(stringResource(R.string.diag_apps))
+            ExportCsvButton("apps", vm::exportApps, Modifier.padding(bottom = 8.dp))
+        }
         item {
             OutlinedTextField(
                 value = query,

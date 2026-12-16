@@ -1,6 +1,7 @@
 package pl.foxsoftware.batterywatch.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,7 @@ import pl.foxsoftware.batterywatch.data.BatteryStatsParser
 import pl.foxsoftware.batterywatch.data.BatteryStatsReport
 import pl.foxsoftware.batterywatch.data.CpuInfo
 import pl.foxsoftware.batterywatch.data.CpuInfoParser
+import pl.foxsoftware.batterywatch.data.CsvExport
 import pl.foxsoftware.batterywatch.data.DeviceReader
 import pl.foxsoftware.batterywatch.data.HistoryDb
 import pl.foxsoftware.batterywatch.data.HistoryStats
@@ -282,6 +284,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 from = maxOf(from, samples.firstOrNull()?.timestamp ?: from),
                 to = to,
             )
+        }
+    }
+
+    /** Próbki z zakresu wybranego w Historii. */
+    fun exportHistory(uri: Uri) = exportCsv(uri) { CsvExport.history(_history.value?.samples.orEmpty()) }
+
+    fun exportCharging(uri: Uri) = exportCsv(uri) { CsvExport.charging(chargingDb.export()) }
+
+    fun exportApps(uri: Uri) = exportCsv(uri) {
+        val apps = _diagnosis.value.report?.apps.orEmpty()
+        CsvExport.apps(apps, names::name, names::packageOf)
+    }
+
+    private fun exportCsv(uri: Uri, build: () -> String) = viewModelScope.launch {
+        _message.value = try {
+            withContext(Dispatchers.IO) {
+                val text = build()
+                getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use {
+                    it.write(text.toByteArray())
+                }
+            }
+            str(R.string.msg_exported)
+        } catch (e: Exception) {
+            str(R.string.msg_error, e.message ?: e.javaClass.simpleName)
         }
     }
 

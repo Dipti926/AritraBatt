@@ -101,6 +101,10 @@ class ChargingDb(context: Context) : SQLiteOpenHelper(context, "charging.db", nu
         }
     }
 
+    /** Wszystkie sesje (najstarsza pierwsza) z próbkami, do eksportu. */
+    fun export(): List<Pair<ChargeSession, List<ChargeSample>>> =
+        sessions(limit = Int.MAX_VALUE).reversed().map { it to samples(it.id) }
+
     fun lastSampleTs(sessionId: Long): Long? = readableDatabase.rawQuery(
         "SELECT MAX(ts) FROM samples WHERE session_id = ?", arrayOf(sessionId.toString()),
     ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }

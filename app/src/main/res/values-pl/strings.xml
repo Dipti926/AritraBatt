@@ -167,6 +167,8 @@
     <string name="note_capacity_detail_counter">Z ładunku dodanego między %1$d%% a %2$d%% (licznik ładunku). Pojedynczy pomiar może się mylić o ±10%%; patrz średnia z kilku sesji.</string>
     <string name="note_capacity_detail_integral">Z ładunku dodanego między %1$d%% a %2$d%% (całka prądu, mniej dokładna). Pojedynczy pomiar może się mylić o ±10%%; patrz średnia z kilku sesji.</string>
     <string name="msg_done">Zrobione: %1$s</string>
+    <string name="export_csv">Eksportuj CSV</string>
+    <string name="msg_exported">Zapisano</string>
     <string name="msg_error">Błąd: %1$s</string>
     <string name="msg_no_write_secure">Brak uprawnienia WRITE_SECURE_SETTINGS (uruchom setup_permissions.sh)</string>
     <string name="msg_allow_modify_settings">Zezwól na modyfikację ustawień systemu i spróbuj ponownie</string>

@@ -59,6 +59,7 @@ fun HistoryScreen(vm: MainViewModel) {
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 8.dp),
         )
+        ExportCsvButton("history", vm::exportHistory, Modifier.padding(top = 8.dp), enabled = samples.isNotEmpty())
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatTile(
                 stringResource(R.string.screen_off),

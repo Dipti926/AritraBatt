@@ -1,5 +1,8 @@
 package pl.foxsoftware.batterywatch.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +15,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,6 +47,7 @@ import pl.foxsoftware.batterywatch.domain.Txt
 
 import pl.foxsoftware.batterywatch.domain.resolve
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
 
@@ -267,4 +272,15 @@ fun ConfirmDialog(action: FixAction?, onConfirm: (FixAction) -> Unit, onDismiss:
         confirmButton = { TextButton(onClick = { onConfirm(action) }) { Text(stringResource(R.string.confirm_run)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+/** Przycisk „Eksportuj CSV”: systemowe okno zapisu pliku (bez uprawnień do pamięci), potem [onPick]. */
+@Composable
+fun ExportCsvButton(name: String, onPick: (Uri) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        uri?.let(onPick)
+    }
+    OutlinedButton(onClick = { launcher.launch("batterywatch-$name-${LocalDate.now()}.csv") }, modifier = modifier, enabled = enabled) {
+        Text(stringResource(R.string.export_csv))
+    }
 }
