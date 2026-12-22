@@ -17,14 +17,19 @@ object PermissionSetup {
             Step(perm, ShellRunner.shellCommand("pm", "grant", pkg, "android.permission.$perm"), required)
         fun allow(op: String, required: Boolean) =
             Step(op, ShellRunner.shellCommand("appops", "set", pkg, op, "allow"), required)
-        // Kolejność jak w setup_permissions.sh. PACKAGE_USAGE_STATS: Android 16 wymaga i uprawnienia,
-        // i appopsa GET_USAGE_STATS, żeby wolno było zrzucić batterystats.
+        // OriginOS 7 / vivo / iQOO (Android 16–17) may ignore `pm grant PACKAGE_USAGE_STATS`
+        // for sideloaded apps while still honoring `appops set GET_USAGE_STATS allow`.
         return listOf(
             grant("DUMP", true),
             grant("BATTERY_STATS", true),
             grant("WRITE_SECURE_SETTINGS", true),
             grant("PACKAGE_USAGE_STATS", true),
             allow("GET_USAGE_STATS", true),
+            Step(
+                "GET_USAGE_STATS (user 0)",
+                ShellRunner.shellCommand("cmd", "appops", "set", "--user", "0", pkg, "GET_USAGE_STATS", "allow"),
+                false,
+            ),
             allow("WRITE_SETTINGS", true),
             grant("POST_NOTIFICATIONS", false),
             Step("deviceidle whitelist", ShellRunner.shellCommand("dumpsys", "deviceidle", "whitelist", "+$pkg"), false),
@@ -45,5 +50,16 @@ object PermissionSetup {
         } catch (_: Exception) {
             false
         }
+    }
+
+    /** Verifies whether `GET_USAGE_STATS` is actually allowed via shell appops output. */
+    suspend fun isUsageOpAllowedViaShizuku(pkg: String): Boolean = try {
+        if (!ShizukuShell.hasPermission()) false
+        else {
+            val r = ShizukuShell.run(ShellRunner.shellCommand("appops", "get", pkg, "GET_USAGE_STATS"))
+            r.output.contains("allow", ignoreCase = true)
+        }
+    } catch (_: Throwable) {
+        false
     }
 }

@@ -55,6 +55,10 @@ data class DeviceSnapshot(
     val chargeCounterUah: Long? = null,
     /** Liczba gotowych kart SIM (fizycznych i eSIM); null = nieznana. */
     val activeSims: Int? = null,
+    /** Cell capacity multiplier from BatteryTopologyDetector (2.0 for dual-cell HALs reporting 1 cell). */
+    val capacityMultiplier: Double = 1.0,
+    /** Optional resolved design capacity override from BatteryTopologyDetector. */
+    val designCapacityMah: Int? = null,
 )
 
 object FindingsEngine {
@@ -351,16 +355,18 @@ object FindingsEngine {
             )
         }
 
-        // 8. Kondycja baterii (przybliżenie z licznika ładunku)
+        // 8. Kondycja baterii (przybliżenie z licznika ładunku z korektą dual-cell)
         val level = device.levelPct
         val counter = device.chargeCounterUah
-        if (level != null && counter != null && level >= 20 && r.estimatedCapacityMah > 0) {
-            val fullMah = counter / 1000.0 / (level / 100.0)
-            val health = fullMah / r.estimatedCapacityMah * 100
-            if (health < 85) out += Finding(
+        val designCap = device.designCapacityMah?.takeIf { it > 0 } ?: r.estimatedCapacityMah
+        if (level != null && counter != null && level >= 20 && designCap > 0) {
+            val scaledMah = (counter / 1000.0) * device.capacityMultiplier
+            val fullMah = scaledMah / (level / 100.0)
+            val health = fullMah / designCap * 100
+            if (health < 85 && health >= 25) out += Finding(
                 "battery_health", if (health < 75) Severity.MEDIUM else Severity.LOW,
                 txt(R.string.finding_health_title, health),
-                txt(R.string.finding_health_detail, counter / 1000, level, fullMah.roundToInt(), r.estimatedCapacityMah),
+                txt(R.string.finding_health_detail, scaledMah.roundToInt(), level, fullMah.roundToInt(), designCap),
             )
         }
 

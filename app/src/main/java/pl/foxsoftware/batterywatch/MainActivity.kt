@@ -8,24 +8,25 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -47,14 +49,16 @@ import pl.foxsoftware.batterywatch.charging.ChargingTrigger
 import pl.foxsoftware.batterywatch.data.HistoryWorker
 import pl.foxsoftware.batterywatch.data.PermissionStatus
 import pl.foxsoftware.batterywatch.domain.FixAction
-import pl.foxsoftware.batterywatch.ui.ActionsScreen
+import pl.foxsoftware.batterywatch.ui.BatteryWatchTheme
 import pl.foxsoftware.batterywatch.ui.ChargingScreen
 import pl.foxsoftware.batterywatch.ui.ConfirmDialog
-import pl.foxsoftware.batterywatch.ui.DiagnosisScreen
-import pl.foxsoftware.batterywatch.ui.HistoryScreen
-import pl.foxsoftware.batterywatch.ui.LiveScreen
+import pl.foxsoftware.batterywatch.ui.HealthScreen
+import pl.foxsoftware.batterywatch.ui.InfoScreen
+import pl.foxsoftware.batterywatch.ui.LocalBatteryTokens
 import pl.foxsoftware.batterywatch.ui.MainViewModel
+import pl.foxsoftware.batterywatch.ui.SettingsScreen
 import pl.foxsoftware.batterywatch.ui.ShizukuState
+import pl.foxsoftware.batterywatch.ui.UsageScreen
 import rikka.shizuku.Shizuku
 
 class MainActivity : ComponentActivity() {
@@ -67,15 +71,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         HistoryWorker.schedule(this)
         ChargingMonitorService.createChannels(this)
-        // Gdy telefon już się ładuje, wyzwalacz odpali od razu (aplikacja jest na pierwszym planie, więc start usługi jest dozwolony)
         ChargingTrigger.arm(this)
         Shizuku.addRequestPermissionResultListener(shizukuListener)
-        // Po obrocie ekranu ten sam intent nie może nadpisać zakładki wybranej przez użytkownika
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
-            val ctx = LocalContext.current
-            val scheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-            MaterialTheme(colorScheme = scheme) { App(vm) }
+            val themeMode by vm.themeMode.collectAsState()
+            BatteryWatchTheme(mode = themeMode) { App(vm) }
         }
     }
 
@@ -95,9 +96,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_TAB = "tab"
         const val EXTRA_START_CHARGING_MONITOR = "start_charging_monitor"
-        /** Indeks zakładki Na żywo w [Tab]. */
+        /** Tab index for Health/Live in [Tab]. */
         const val TAB_LIVE = 0
-        /** Indeks zakładki Ładowanie w [Tab]. */
+        /** Tab index for Charging in [Tab]. */
         const val TAB_CHARGING = 1
     }
 
@@ -107,16 +108,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/**
- * Własne wektory 24 dp: systemowe android.R.drawable to bitmapy różnej wielkości i z różnym marginesem
- * (u producentów inne), przez co ikona ładowania była malutka, a jej podpis podjeżdżał wyżej.
- */
+/** 5-tab Material 3 Expressive navigation matching the reference design: Health, Charging, Usage, Info, Settings. */
 private enum class Tab(val label: Int, val icon: Int) {
-    LIVE(R.string.tab_live, R.drawable.ic_tab_live),
+    HEALTH(R.string.tab_health, R.drawable.ic_tab_health),
     CHARGING(R.string.tab_charging, R.drawable.ic_tab_charging),
-    DIAGNOSIS(R.string.tab_diagnosis, R.drawable.ic_tab_diagnosis),
-    HISTORY(R.string.tab_history, R.drawable.ic_tab_history),
-    ACTIONS(R.string.tab_actions, R.drawable.ic_tab_actions),
+    USAGE(R.string.tab_usage, R.drawable.ic_tab_usage),
+    INFO(R.string.tab_info, R.drawable.ic_tab_info),
+    SETTINGS(R.string.tab_settings, R.drawable.ic_tab_settings),
 }
 
 @Composable
@@ -128,8 +126,12 @@ private fun App(vm: MainViewModel) {
     val message by vm.message.collectAsState()
     val tabRequest by vm.tabRequest.collectAsState()
     val snackbar = remember { SnackbarHostState() }
+    val tokens = LocalBatteryTokens.current
 
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshStatus() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        vm.refreshStatus()
+        vm.refreshTelemetry(probeSysfs = false)
+    }
     LaunchedEffect(tabRequest) {
         tabRequest?.let {
             if (it in Tab.entries.indices) tab = it
@@ -144,31 +146,51 @@ private fun App(vm: MainViewModel) {
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+            ) {
                 Tab.entries.forEachIndexed { i, t ->
+                    val selected = tab == i
                     NavigationBarItem(
-                        selected = tab == i,
+                        selected = selected,
                         onClick = { tab = i },
                         icon = { Icon(painterResource(t.icon), contentDescription = null) },
-                        label = { Text(stringResource(t.label), maxLines = 1) },
+                        label = {
+                            Text(
+                                stringResource(t.label),
+                                maxLines = 1,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                            selectedTextColor = tokens.amber,
+                            indicatorColor = tokens.amber,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
                     )
                 }
             }
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
-            if (!permissions.allAdbGranted) {
+            if (!permissions.allAdbGranted && !shizuku.granted && tab != Tab.SETTINGS.ordinal) {
                 PermissionBanner(permissions, shizuku, vm::grantPermissionsViaShizuku, vm::requestShizuku)
             }
             val onAction: (FixAction) -> Unit = { pending = it }
-            when (Tab.entries[tab]) {
-                Tab.LIVE -> LiveScreen(vm)
-                Tab.CHARGING -> ChargingScreen(vm)
-                Tab.DIAGNOSIS -> DiagnosisScreen(vm, onAction)
-                Tab.HISTORY -> HistoryScreen(vm)
-                Tab.ACTIONS -> ActionsScreen(vm, onAction)
+            Crossfade(targetState = Tab.entries[tab], label = "main_tabs") { current ->
+                when (current) {
+                    Tab.HEALTH -> HealthScreen(vm)
+                    Tab.CHARGING -> ChargingScreen(vm)
+                    Tab.USAGE -> UsageScreen(vm, onAction)
+                    Tab.INFO -> InfoScreen(vm)
+                    Tab.SETTINGS -> SettingsScreen(vm, onAction)
+                }
             }
         }
     }
@@ -184,6 +206,7 @@ private fun PermissionBanner(
 ) {
     val ctx = LocalContext.current
     val pkg = ctx.packageName
+    val tokens = LocalBatteryTokens.current
     val commands = buildList {
         if (!p.dump) add("adb shell pm grant $pkg android.permission.DUMP")
         if (!p.batteryStats) add("adb shell pm grant $pkg android.permission.BATTERY_STATS")
@@ -195,15 +218,20 @@ private fun PermissionBanner(
         if (!p.writeSettings) add("adb shell appops set $pkg WRITE_SETTINGS allow")
     }.joinToString("\n")
     Card(
-        Modifier.fillMaxWidth().padding(12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
     ) {
-        Column(Modifier.padding(12.dp)) {
+        Column(Modifier.padding(14.dp)) {
             Text(stringResource(R.string.perm_missing_title), style = MaterialTheme.typography.titleSmall)
             Text(stringResource(R.string.perm_missing_text), style = MaterialTheme.typography.bodySmall)
-            // Bez komputera: Shizuku (uruchamiane przez Debugowanie bezprzewodowe) nadaje to samo co skrypt
             when {
-                shizuku.granted -> Button(onClick = onGrantViaShizuku, modifier = Modifier.padding(top = 8.dp)) {
+                shizuku.granted -> Button(
+                    onClick = onGrantViaShizuku,
+                    modifier = Modifier.padding(top = 8.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.amber),
+                ) {
                     Text(stringResource(R.string.perm_grant_shizuku))
                 }
                 shizuku.running -> TextButton(onClick = onRequestShizuku) { Text(stringResource(R.string.perm_allow_shizuku)) }

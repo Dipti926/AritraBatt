@@ -2,6 +2,7 @@ package pl.foxsoftware.batterywatch.ui
 
 import android.app.Application
 import android.net.Uri
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -15,44 +16,76 @@ import pl.foxsoftware.batterywatch.R
 import pl.foxsoftware.batterywatch.charging.ChargingMonitorService
 import pl.foxsoftware.batterywatch.charging.ChargingTrigger
 import pl.foxsoftware.batterywatch.data.AppNames
+import pl.foxsoftware.batterywatch.data.AppThemeMode
+import pl.foxsoftware.batterywatch.data.BatteryAppPrefs
+import pl.foxsoftware.batterywatch.data.BatteryStatsParser
+import pl.foxsoftware.batterywatch.data.BatteryStatsReport
 import pl.foxsoftware.batterywatch.data.ChargeSession
 import pl.foxsoftware.batterywatch.data.ChargerInfo
+import pl.foxsoftware.batterywatch.data.ChargerTestResult
 import pl.foxsoftware.batterywatch.data.ChargingDb
 import pl.foxsoftware.batterywatch.data.ChargingPrefs
 import pl.foxsoftware.batterywatch.data.CompanionAppsParser
-import pl.foxsoftware.batterywatch.data.BatteryStatsParser
-import pl.foxsoftware.batterywatch.data.BatteryStatsReport
 import pl.foxsoftware.batterywatch.data.CpuInfo
 import pl.foxsoftware.batterywatch.data.CpuInfoParser
 import pl.foxsoftware.batterywatch.data.CsvExport
 import pl.foxsoftware.batterywatch.data.DeviceReader
+import pl.foxsoftware.batterywatch.data.DischargeTestState
+import pl.foxsoftware.batterywatch.data.DozeDb
+import pl.foxsoftware.batterywatch.data.DozeEventRecord
+import pl.foxsoftware.batterywatch.data.DozePrefs
+import pl.foxsoftware.batterywatch.data.DozeSessionRecord
+import pl.foxsoftware.batterywatch.data.HealthDb
 import pl.foxsoftware.batterywatch.data.HistoryDb
 import pl.foxsoftware.batterywatch.data.HistoryStats
-import pl.foxsoftware.batterywatch.domain.DaySummary
-import pl.foxsoftware.batterywatch.domain.HistoryAnalyzer
-import pl.foxsoftware.batterywatch.domain.TimePoint
 import pl.foxsoftware.batterywatch.data.LiveBattery
 import pl.foxsoftware.batterywatch.data.PermissionDeniedException
 import pl.foxsoftware.batterywatch.data.PermissionSetup
 import pl.foxsoftware.batterywatch.data.PermissionStatus
 import pl.foxsoftware.batterywatch.data.PlanPrefs
-import pl.foxsoftware.batterywatch.data.PreviousCycle
 import pl.foxsoftware.batterywatch.data.Plug
-import pl.foxsoftware.batterywatch.data.Sample
+import pl.foxsoftware.batterywatch.data.PreviousCycle
 import pl.foxsoftware.batterywatch.data.RestrictedAppsParser
-import pl.foxsoftware.batterywatch.data.ShellRunner
+import pl.foxsoftware.batterywatch.data.Sample
 import pl.foxsoftware.batterywatch.data.ServiceUnavailableException
+import pl.foxsoftware.batterywatch.data.ShellRunner
 import pl.foxsoftware.batterywatch.data.ShizukuShell
+import pl.foxsoftware.batterywatch.data.SysfsReader
+import pl.foxsoftware.batterywatch.data.ThermalSnapshot
 import pl.foxsoftware.batterywatch.domain.ActionExecutor
+import pl.foxsoftware.batterywatch.domain.AppControlState
+import pl.foxsoftware.batterywatch.domain.AppController
 import pl.foxsoftware.batterywatch.domain.AppliedAction
+import pl.foxsoftware.batterywatch.domain.BatteryCareScore
+import pl.foxsoftware.batterywatch.domain.BatteryHealthEstimate
+import pl.foxsoftware.batterywatch.domain.BatteryMath
+import pl.foxsoftware.batterywatch.domain.BatteryTopologyDetector
+import pl.foxsoftware.batterywatch.domain.BatteryTopologyResult
 import pl.foxsoftware.batterywatch.domain.ChargeNote
 import pl.foxsoftware.batterywatch.domain.ChargeSample
 import pl.foxsoftware.batterywatch.domain.ChargeSummary
 import pl.foxsoftware.batterywatch.domain.ChargingAnalyzer
+import pl.foxsoftware.batterywatch.domain.DaySummary
+import pl.foxsoftware.batterywatch.domain.DeviceIdleSnapshot
 import pl.foxsoftware.batterywatch.domain.DeviceSnapshot
+import pl.foxsoftware.batterywatch.domain.DozeController
 import pl.foxsoftware.batterywatch.domain.Finding
 import pl.foxsoftware.batterywatch.domain.FindingsEngine
 import pl.foxsoftware.batterywatch.domain.FixAction
+import pl.foxsoftware.batterywatch.domain.ForensicsBaseline
+import pl.foxsoftware.batterywatch.domain.ForensicsEngine
+import pl.foxsoftware.batterywatch.domain.HealthReading
+import pl.foxsoftware.batterywatch.domain.HistoryAnalyzer
+import pl.foxsoftware.batterywatch.domain.OvernightDrainResult
+import pl.foxsoftware.batterywatch.domain.QuarantinePreset
+import pl.foxsoftware.batterywatch.domain.SysfsBatterySnapshot
+import pl.foxsoftware.batterywatch.domain.TimePoint
+import pl.foxsoftware.batterywatch.domain.TopologyInput
+import pl.foxsoftware.batterywatch.domain.TopologyMode
+import pl.foxsoftware.batterywatch.doze.EnforceDozeService
+import pl.foxsoftware.batterywatch.overlay.LiveMonitorService
+import pl.foxsoftware.batterywatch.overlay.LiveNotifMetric
+import pl.foxsoftware.batterywatch.overlay.LiveNotifPrefs
 import pl.foxsoftware.batterywatch.overlay.OverlayField
 import pl.foxsoftware.batterywatch.overlay.OverlayPrefs
 import pl.foxsoftware.batterywatch.overlay.OverlayService
@@ -76,7 +109,12 @@ data class ChargingDetail(
     val notes: List<ChargeNote>,
 )
 
-data class ChargingSettings(val autoMonitor: Boolean, val targetLevel: Int, val tempAlarmC: Int, val autoStartFailedAt: Long)
+data class ChargingSettings(
+    val autoMonitor: Boolean,
+    val targetLevel: Int,
+    val tempAlarmC: Int,
+    val autoStartFailedAt: Long,
+)
 
 data class ChargingState(
     val charger: ChargerInfo? = null,
@@ -106,12 +144,48 @@ data class HistoryState(
  */
 data class CpuState(val info: CpuInfo? = null, val error: String? = null, val unavailable: Boolean = false)
 
+/** Active interactive charger & cable benchmark test. */
+data class ActiveChargerTest(
+    val startTs: Long,
+    val startLevel: Int,
+    val plugType: String?,
+    val powerSamplesW: List<Double>,
+    val currentSamplesMa: List<Int>,
+    val maxTempC: Double,
+) {
+    val peakW: Double get() = powerSamplesW.maxOrNull() ?: 0.0
+    val avgW: Double get() = if (powerSamplesW.isNotEmpty()) powerSamplesW.average() else 0.0
+    val avgMa: Int get() = if (currentSamplesMa.isNotEmpty()) currentSamplesMa.average().toInt() else 0
+}
+
+/** Consolidated battery health & system telemetry state. */
+data class TelemetryState(
+    val sysfs: SysfsBatterySnapshot = SysfsBatterySnapshot(),
+    val thermal: ThermalSnapshot? = null,
+    val topology: BatteryTopologyResult = BatteryTopologyDetector.detect(TopologyInput()),
+    val healthEstimate: BatteryHealthEstimate? = null,
+    val careScore: BatteryCareScore = BatteryMath.computeCareScore(emptyList(), emptyList(), emptyList(), emptyList(), emptyList()),
+    val readings: List<HealthReading> = emptyList(),
+    val chargerTests: List<ChargerTestResult> = emptyList(),
+    val overnightDrain: OvernightDrainResult? = null,
+    val batteryOptimizedIgnored: Boolean = false,
+    val currentConvention: String = "auto · learning",
+    val probing: Boolean = false,
+    val appCountedCycles: Double = 0.0,
+    val appCountSinceTs: Long = 0L,
+)
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val reader = DeviceReader(app)
     val names = AppNames(app)
     private val executor = ActionExecutor(app)
     private val historyDb = HistoryDb(app)
+    private val healthDb = HealthDb(app)
+    private val appPrefs = BatteryAppPrefs(app)
+    private val chargingDb = ChargingDb(app)
+    private val planPrefs = PlanPrefs(app)
+    private val chargingPrefs = ChargingPrefs(app)
 
     private val _live = MutableStateFlow<List<LiveBattery>>(emptyList())
     val live: StateFlow<List<LiveBattery>> = _live.asStateFlow()
@@ -138,23 +212,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _history = MutableStateFlow<HistoryState?>(null)
     val history = _history.asStateFlow()
 
-    /** Pakiety z odebraną pracą w tle (Bateria → Ograniczone); pusto, gdy odczyt się nie uda. */
     private val _restricted = MutableStateFlow<Set<String>>(emptySet())
     val restricted: StateFlow<Set<String>> = _restricted.asStateFlow()
 
-    /** Pakiety z raportu, które są teraz zatrzymane; znikają z listy w Akcjach, wracają po ponownym uruchomieniu. */
     private val _stopped = MutableStateFlow<Set<String>>(emptySet())
     val stopped: StateFlow<Set<String>> = _stopped.asStateFlow()
 
-    private val chargingDb = ChargingDb(app)
-    private val planPrefs = PlanPrefs(app)
-
-    /** Id ustaleń oznaczonych w planie naprawy jako zrobione (kroki, których stanu nie da się odczytać). */
     private val _markedDone = MutableStateFlow(planPrefs.markedDone)
     val markedDone: StateFlow<Set<String>> = _markedDone.asStateFlow()
-    private val chargingPrefs = ChargingPrefs(app)
 
-    /** Id sesji ładowania, gdy usługa monitorująca działa. */
     val chargingActive: StateFlow<Long?> = ChargingMonitorService.activeSession
 
     private val _charging = MutableStateFlow(ChargingState())
@@ -163,10 +229,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _chargingSettings = MutableStateFlow(readChargingSettings())
     val chargingSettings: StateFlow<ChargingSettings> = _chargingSettings.asStateFlow()
 
-    /** Wybrana sesja w historii; null = bieżąca albo ostatnia. */
-    private var selectedSessionId: Long? = null
+    private val _themeMode = MutableStateFlow(appPrefs.themeMode)
+    val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
 
-    /** Żądanie przełączenia zakładki (np. z powiadomienia). */
+    private val _topologyMode = MutableStateFlow(appPrefs.topologyMode)
+    val topologyMode: StateFlow<TopologyMode> = _topologyMode.asStateFlow()
+
+    private val _designCapOverride = MutableStateFlow(appPrefs.designCapacityOverrideMah)
+    val designCapOverride: StateFlow<Int> = _designCapOverride.asStateFlow()
+
+    private val _overnightEnabled = MutableStateFlow(appPrefs.overnightDetectEnabled)
+    val overnightEnabled: StateFlow<Boolean> = _overnightEnabled.asStateFlow()
+
+    private val _dischargeTest = MutableStateFlow(appPrefs.dischargeTest)
+    val dischargeTest: StateFlow<DischargeTestState?> = _dischargeTest.asStateFlow()
+
+    private val _activeChargerTest = MutableStateFlow<ActiveChargerTest?>(null)
+    val activeChargerTest: StateFlow<ActiveChargerTest?> = _activeChargerTest.asStateFlow()
+
+    private val _telemetry = MutableStateFlow(
+        TelemetryState(
+            appCountSinceTs = appPrefs.appCountSinceTs,
+            batteryOptimizedIgnored = reader.isIgnoringBatteryOptimizations(),
+            currentConvention = reader.currentConventionSummary(),
+        ),
+    )
+    val telemetry: StateFlow<TelemetryState> = _telemetry.asStateFlow()
+
+    private var selectedSessionId: Long? = null
+    private var lastCurrentToCounterRatio: Double? = null
+
     private val _tabRequest = MutableStateFlow<Int?>(null)
     val tabRequest: StateFlow<Int?> = _tabRequest.asStateFlow()
 
@@ -177,10 +269,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshStatus() {
         OverlayService.sync(getApplication())
+        LiveMonitorService.sync(getApplication())
+        EnforceDozeService.sync(getApplication())
         _permissions.value = reader.permissions()
         _snapshot.value = reader.snapshot()
         _shizuku.value = ShizukuState(ShizukuShell.isRunning(), ShizukuShell.hasPermission())
         _applied.value = executor.history()
+        _telemetry.update {
+            it.copy(
+                batteryOptimizedIgnored = reader.isIgnoringBatteryOptimizations(),
+                currentConvention = reader.currentConventionSummary(),
+            )
+        }
         refreshRestricted()
         refreshStopped()
     }
@@ -190,7 +290,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _stopped.value = report.apps.mapNotNull { names.packageOf(it.uid) }.filter(names::isStopped).toSet()
     }
 
-    // Wołane też po powrocie z ustawień (ON_RESUME), więc zmiana zrobiona ręcznie od razu widać na liście.
     private fun refreshRestricted() = viewModelScope.launch {
         _restricted.value = try {
             RestrictedAppsParser.parse(
@@ -205,6 +304,332 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun sampleLive() {
         val s = reader.live()
         _live.update { (it + s).takeLast(300) }
+        // Feed active charger & cable benchmark test if running while plugged in
+        val test = _activeChargerTest.value
+        if (test != null && s.charging) {
+            val topo = _telemetry.value.topology
+            val p = topo.packPowerW(-s.dischargeMa, s.voltageMv).coerceAtLeast(0.0)
+            val eqMa = kotlin.math.abs(topo.equivalentCurrentMa(-s.dischargeMa)).toInt()
+            _activeChargerTest.value = test.copy(
+                powerSamplesW = (test.powerSamplesW + p).takeLast(300),
+                currentSamplesMa = (test.currentSamplesMa + eqMa).takeLast(300),
+                maxTempC = maxOf(test.maxTempC, s.temperatureC),
+            )
+        }
+        // Recompute topology lazily if we haven't had a live reading before
+        if (_live.value.size == 1) {
+            refreshTelemetry(probeSysfs = false)
+        }
+    }
+
+    /** Probes dumpsys battery, kernel sysfs nodes, thermal zones, and recomputes all health math. */
+    fun refreshTelemetry(probeSysfs: Boolean = true) = viewModelScope.launch {
+        if (probeSysfs) _telemetry.update { it.copy(probing = true) }
+        val app = getApplication<Application>()
+        val result = withContext(Dispatchers.IO) {
+            val live = reader.live()
+            val charger = reader.charger()
+            val sysfs = if (probeSysfs) SysfsReader.probe() else _telemetry.value.sysfs
+            val thermal = SysfsReader.readThermal(app, live.temperatureC)
+            val reportCap = _diagnosis.value.report?.estimatedCapacityMah?.takeIf { it > 0 }
+            val userOverride = appPrefs.designCapacityOverrideMah.takeIf { it > 0 }
+
+            val topology = BatteryTopologyDetector.detect(
+                TopologyInput(
+                    manufacturer = Build.MANUFACTURER,
+                    model = Build.MODEL,
+                    device = Build.DEVICE,
+                    product = Build.PRODUCT,
+                    buildDisplay = Build.DISPLAY,
+                    levelPct = live.levelPct,
+                    voltageMv = live.voltageMv,
+                    chargeCounterUah = live.chargeCounterUah,
+                    batteryStatsCapacityMah = reportCap,
+                    systemStateOfHealthPct = charger.stateOfHealthPct ?: sysfs.stateOfHealthPct,
+                    cycleCount = charger.cycleCount ?: sysfs.cycleCount,
+                    sysfs = sysfs,
+                    userMode = appPrefs.topologyMode,
+                    userDesignCapacityMah = userOverride,
+                    currentToCounterRatio = lastCurrentToCounterRatio,
+                ),
+            )
+
+            // Sync readings from completed charging sessions (idempotent — only save sessions not yet recorded)
+            val sessions = chargingDb.sessions(limit = 40)
+            val existingReadings = healthDb.readings(limit = 60)
+            val existingTs = existingReadings.map { it.timestamp }.toSet()
+
+            val endLevels = mutableListOf<Int>()
+            val startLevels = mutableListOf<Int>()
+            val maxTemps = mutableListOf<Double>()
+            val minAtFull = mutableListOf<Double>()
+            val throttledMins = mutableListOf<Double>()
+            var totalChargedMah = 0.0
+
+            for (session in sessions) {
+                val samples = chargingDb.samples(session.id)
+                val summary = ChargingAnalyzer.summarize(samples, topology.designCapacityMah, topology) ?: continue
+                if (summary.currentToCounterRatio != null && lastCurrentToCounterRatio == null) {
+                    lastCurrentToCounterRatio = summary.currentToCounterRatio
+                }
+                if (summary.mahAdded > 0) totalChargedMah += summary.mahAdded
+                if (!session.active) {
+                    endLevels += summary.endLevel
+                    startLevels += summary.startLevel
+                    maxTemps += summary.maxTempC
+                    minAtFull += summary.minutesAtFull
+                    throttledMins += summary.throttledMinutes
+
+                    val endTs = session.endTs ?: session.startTs
+                    val deltaSoc = summary.endLevel - summary.startLevel
+                    val estCap = summary.estimatedCapacityMah
+                    if (deltaSoc >= 15 && estCap != null && endTs !in existingTs) {
+                        val ols = BatteryMath.olsCapacity(samples, topology.capacityMultiplier, minDeltaSoc = 15)
+                        healthDb.saveReading(
+                            HealthReading(
+                                timestamp = endTs,
+                                startLevelPct = summary.startLevel,
+                                endLevelPct = summary.endLevel,
+                                measuredFullMah = estCap.toDouble(),
+                                mahAdded = summary.mahAdded,
+                                avgTempC = summary.avgTempC,
+                                rSquared = ols?.rSquared ?: summary.rSquared,
+                                source = when {
+                                    ols != null && ols.rSquared >= 0.7 -> "counter_ols"
+                                    summary.mahFromCounter -> "counter_delta"
+                                    else -> "coulomb_integral"
+                                },
+                                topologyMultiplier = topology.capacityMultiplier,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            val allReadings = healthDb.readings(limit = 60)
+            val tests = healthDb.chargerTests(limit = 30)
+            val systemSoh = charger.stateOfHealthPct ?: sysfs.stateOfHealthPct
+
+            val healthEstimate = BatteryMath.estimateHealth(
+                readings = allReadings,
+                designCapacityMah = topology.designCapacityMah,
+                liveRawCounterUah = live.chargeCounterUah ?: sysfs.rawChargeCounterUah,
+                liveLevelPct = live.levelPct,
+                topology = topology,
+                systemSohPct = systemSoh,
+            )
+
+            val careScore = BatteryMath.computeCareScore(
+                sessionEndLevels = endLevels,
+                sessionStartLevels = startLevels,
+                sessionMaxTempsC = maxTemps,
+                sessionMinutesAtFull = minAtFull,
+                sessionThrottledMinutes = throttledMins,
+            )
+
+            val historySamples = historyDb.since(System.currentTimeMillis() - 72 * 3_600_000L)
+            val overnight = if (appPrefs.overnightDetectEnabled) {
+                BatteryMath.detectOvernightDrain(
+                    historySamples,
+                    healthEstimate?.measuredFullMah?.toInt() ?: topology.designCapacityMah,
+                )
+            } else null
+
+            val appCycles = if (topology.designCapacityMah > 0) totalChargedMah / topology.designCapacityMah else 0.0
+
+            TelemetryState(
+                sysfs = sysfs,
+                thermal = thermal,
+                topology = topology,
+                healthEstimate = healthEstimate,
+                careScore = careScore,
+                readings = allReadings,
+                chargerTests = tests,
+                overnightDrain = overnight,
+                batteryOptimizedIgnored = reader.isIgnoringBatteryOptimizations(),
+                currentConvention = reader.currentConventionSummary(),
+                probing = false,
+                appCountedCycles = appCycles,
+                appCountSinceTs = appPrefs.appCountSinceTs,
+            )
+        }
+        _telemetry.value = result
+        // Also update DeviceSnapshot so FindingsEngine uses exact topology scaling
+        _snapshot.update {
+            it.copy(
+                capacityMultiplier = result.topology.capacityMultiplier,
+                designCapacityMah = result.topology.designCapacityMah,
+            )
+        }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        appPrefs.themeMode = mode
+        _themeMode.value = mode
+    }
+
+    fun setTopologyMode(mode: TopologyMode) {
+        appPrefs.topologyMode = mode
+        _topologyMode.value = mode
+        refreshTelemetry(probeSysfs = false)
+    }
+
+    fun setDesignCapacityOverride(mah: Int) {
+        appPrefs.designCapacityOverrideMah = mah
+        _designCapOverride.value = mah
+        refreshTelemetry(probeSysfs = false)
+    }
+
+    fun setOvernightDetect(enabled: Boolean) {
+        appPrefs.overnightDetectEnabled = enabled
+        _overnightEnabled.value = enabled
+        refreshTelemetry(probeSysfs = false)
+    }
+
+    fun resetCurrentConvention() {
+        reader.resetCurrentConvention()
+        _telemetry.update { it.copy(currentConvention = reader.currentConventionSummary()) }
+        _message.value = "Current unit & sign calibration reset"
+    }
+
+    fun deleteHealthReading(id: Long) = viewModelScope.launch {
+        withContext(Dispatchers.IO) { healthDb.deleteReading(id) }
+        refreshTelemetry(probeSysfs = false)
+    }
+
+    fun clearHealthReadings() = viewModelScope.launch {
+        withContext(Dispatchers.IO) { healthDb.clearReadings() }
+        refreshTelemetry(probeSysfs = false)
+    }
+
+    fun captureLiveCalibrationReading() = viewModelScope.launch {
+        val live = reader.live()
+        val topo = _telemetry.value.topology
+        val counter = live.chargeCounterUah
+        if (counter == null || counter <= 0 || live.levelPct < 20) {
+            _message.value = "Need battery level ≥ 20% and valid charge counter"
+            return@launch
+        }
+        val fullMah = topo.correctedChargeMah(counter) / (live.levelPct / 100.0)
+        withContext(Dispatchers.IO) {
+            healthDb.saveReading(
+                HealthReading(
+                    timestamp = live.timestamp,
+                    startLevelPct = 0,
+                    endLevelPct = live.levelPct,
+                    measuredFullMah = fullMah,
+                    mahAdded = topo.correctedChargeMah(counter),
+                    avgTempC = live.temperatureC,
+                    rSquared = null,
+                    source = "counter_delta",
+                    topologyMultiplier = topo.capacityMultiplier,
+                ),
+            )
+        }
+        _message.value = "Saved calibration reading: %,d mAh".format(fullMah.toInt())
+        refreshTelemetry(probeSysfs = false)
+    }
+
+    // --- Interactive Charger & Cable Benchmark ---
+    fun startChargerTest() {
+        val live = reader.live()
+        if (!live.charging) {
+            _message.value = str(R.string.msg_plug_in)
+            return
+        }
+        val topo = _telemetry.value.topology
+        val p = topo.packPowerW(-live.dischargeMa, live.voltageMv).coerceAtLeast(0.0)
+        val eqMa = kotlin.math.abs(topo.equivalentCurrentMa(-live.dischargeMa)).toInt()
+        _activeChargerTest.value = ActiveChargerTest(
+            startTs = System.currentTimeMillis(),
+            startLevel = live.levelPct,
+            plugType = live.plugged,
+            powerSamplesW = listOf(p),
+            currentSamplesMa = listOf(eqMa),
+            maxTempC = live.temperatureC,
+        )
+    }
+
+    fun stopAndSaveChargerTest(name: String) = viewModelScope.launch {
+        val test = _activeChargerTest.value ?: return@launch
+        _activeChargerTest.value = null
+        val live = reader.live()
+        val label = name.trim().ifEmpty { "Test ${_telemetry.value.chargerTests.size + 1}" }
+        withContext(Dispatchers.IO) {
+            healthDb.saveChargerTest(
+                ChargerTestResult(
+                    name = label,
+                    timestamp = System.currentTimeMillis(),
+                    peakW = test.peakW,
+                    avgW = test.avgW,
+                    avgCurrentMa = test.avgMa,
+                    startLevel = test.startLevel,
+                    endLevel = live.levelPct,
+                    maxTempC = test.maxTempC,
+                    plugType = test.plugType,
+                ),
+            )
+        }
+        _message.value = "Saved \"$label\" (Peak " + "%.1f W".format(test.peakW) + ")"
+        refreshTelemetry(probeSysfs = false)
+    }
+
+    fun cancelChargerTest() {
+        _activeChargerTest.value = null
+    }
+
+    fun deleteChargerTest(id: Long) = viewModelScope.launch {
+        withContext(Dispatchers.IO) { healthDb.deleteChargerTest(id) }
+        refreshTelemetry(probeSysfs = false)
+    }
+
+    // --- Full Discharge Capacity Test ---
+    fun startDischargeTest() {
+        val live = reader.live()
+        val state = DischargeTestState(live.timestamp, live.levelPct, live.chargeCounterUah)
+        appPrefs.dischargeTest = state
+        _dischargeTest.value = state
+        _message.value = "Discharge test started at ${live.levelPct}%"
+    }
+
+    fun finishDischargeTest() = viewModelScope.launch {
+        val state = _dischargeTest.value ?: return@launch
+        val live = reader.live()
+        val dropped = state.startLevel - live.levelPct
+        appPrefs.dischargeTest = null
+        _dischargeTest.value = null
+        if (dropped < 10) {
+            _message.value = "Need at least 10% discharge (currently $dropped%)"
+            return@launch
+        }
+        val topo = _telemetry.value.topology
+        val startC = state.startCounterUah
+        val endC = live.chargeCounterUah
+        if (startC != null && endC != null && startC > endC) {
+            val mahUsed = topo.correctedChargeMah(startC - endC)
+            val fullMah = mahUsed / (dropped / 100.0)
+            withContext(Dispatchers.IO) {
+                healthDb.saveReading(
+                    HealthReading(
+                        timestamp = System.currentTimeMillis(),
+                        startLevelPct = state.startLevel,
+                        endLevelPct = live.levelPct,
+                        measuredFullMah = fullMah,
+                        mahAdded = mahUsed,
+                        avgTempC = live.temperatureC,
+                        rSquared = null,
+                        source = "discharge_test",
+                        topologyMultiplier = topo.capacityMultiplier,
+                    ),
+                )
+            }
+            _message.value = "Discharge test saved: %,d mAh (%.1f%%)".format(
+                fullMah.toInt(), fullMah / topo.designCapacityMah * 100.0,
+            )
+            refreshTelemetry(probeSysfs = false)
+        } else {
+            _message.value = "Charge counter delta unavailable for this test"
+        }
     }
 
     fun refreshCpu() = viewModelScope.launch {
@@ -214,17 +639,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             CpuState(unavailable = true)
         } catch (e: PermissionDeniedException) {
             CpuState(error = str(R.string.err_permission_denied, e.permission))
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             CpuState(error = e.message ?: e.javaClass.simpleName)
         }
-        // Część producentów (np. Samsung) zwraca procesowi aplikacji puste lub obcięte cpuinfo;
-        // przez Shizuku polecenie idzie jako uid shell, który zawsze ma DUMP.
         _cpu.value = if (direct.info?.processes.isNullOrEmpty() && ShizukuShell.hasPermission()) {
             try {
-                val r = ShizukuShell.run("dumpsys cpuinfo")
-                val info = CpuInfoParser.parse(r.output)
+                val r = ShizukuShell.capture("dumpsys cpuinfo")
+                val info = CpuInfoParser.parse(r.stdout.ifBlank { r.stderr })
                 if (info.processes.isNotEmpty()) CpuState(info = info) else direct
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 direct
             }
         } else {
@@ -237,7 +660,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val result = withContext(Dispatchers.Default) {
                 val report = BatteryStatsParser.parse(ShellRunner.dumpsys("batterystats"))
-                val snap = reader.snapshot()
+                val topo = _telemetry.value.topology
+                val snap = reader.snapshot().copy(
+                    capacityMultiplier = topo.capacityMultiplier,
+                    designCapacityMah = topo.designCapacityMah,
+                )
                 _snapshot.value = snap
                 val companions = try {
                     CompanionAppsParser.parse(
@@ -262,6 +689,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 restrictable = result.third, previousCycle = previous,
             )
             refreshStopped()
+            refreshTelemetry(probeSysfs = false)
         } catch (e: PermissionDeniedException) {
             _diagnosis.update { it.copy(loading = false, error = str(R.string.err_permission_denied, e.permission)) }
         } catch (e: Exception) {
@@ -280,18 +708,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 levelSeries = HistoryAnalyzer.series(samples) { it.levelPct.toFloat() },
                 tempSeries = HistoryAnalyzer.series(samples) { it.temperatureC.toFloat() },
                 days = HistoryAnalyzer.daily(samples),
-                // Oś czasu od pierwszej próbki, gdy danych jest mniej niż wybrany zakres (np. świeża instalacja)
                 from = maxOf(from, samples.firstOrNull()?.timestamp ?: from),
                 to = to,
             )
         }
     }
 
-    /** Próbki z zakresu wybranego w Historii. */
     fun exportHistory(uri: Uri) = exportCsv(uri) { CsvExport.history(_history.value?.samples.orEmpty()) }
-
     fun exportCharging(uri: Uri) = exportCsv(uri) { CsvExport.charging(chargingDb.export()) }
-
     fun exportApps(uri: Uri) = exportCsv(uri) {
         val apps = _diagnosis.value.report?.apps.orEmpty()
         CsvExport.apps(apps, names::name, names::packageOf)
@@ -320,7 +744,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshStatus()
     }
 
-    /** Kilka zmian ustawień z planu naprawy po kolei; jeden komunikat na koniec. */
     fun runAll(actions: List<FixAction>) = viewModelScope.launch {
         val messages = actions.map { a ->
             try {
@@ -352,36 +775,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ShizukuShell.requestPermission()
     }
 
-    /** Po zgodzie Shizuku Diagnoza, która wcześniej padła na braku DUMP, czyta już dane przez Shizuku. */
     fun onShizukuResult() {
         refreshStatus()
-        if (_shizuku.value.granted && _diagnosis.value.report == null && !_diagnosis.value.loading) analyze()
+        if (_shizuku.value.granted) {
+            refreshTelemetry(probeSysfs = true)
+            if (_diagnosis.value.report == null && !_diagnosis.value.loading) analyze()
+        }
     }
 
-    /** setup_permissions.sh bez komputera: te same polecenia przez Shizuku. */
     fun grantPermissionsViaShizuku() = viewModelScope.launch {
         val app = getApplication<Application>()
         PermissionSetup.grantViaShizuku(app.packageName)
         refreshStatus()
-        // O wyniku decyduje faktyczny stan uprawnień, nie kody wyjścia poleceń (pm grant bywa niekonsekwentny)
-        val missing = _permissions.value.missingAdb()
-        _message.value = if (missing.isEmpty()) {
-            str(R.string.perm_shizuku_done)
-        } else {
-            str(R.string.perm_shizuku_failed, missing.joinToString(", "))
+        var p = _permissions.value
+        if (!p.usageOpAllowed && ShizukuShell.hasPermission()) {
+            val opViaShell = PermissionSetup.isUsageOpAllowedViaShizuku(app.packageName)
+            if (opViaShell) {
+                p = p.copy(usageStats = true, usageOpAllowed = true)
+                _permissions.value = p
+            }
         }
-        if (missing.isEmpty()) analyze()
+        val missing = p.missingAdb()
+        _message.value = when {
+            missing.isEmpty() -> str(R.string.perm_shizuku_done)
+            missing == listOf("PACKAGE_USAGE_STATS") && ShizukuShell.hasPermission() ->
+                "Core permissions granted! OriginOS/vivo restricts pm grant PACKAGE_USAGE_STATS, so live stats use Shizuku. You can also enable Usage Access manually in Settings."
+            else -> str(R.string.perm_shizuku_failed, missing.joinToString(", "))
+        }
+        refreshTelemetry(probeSysfs = true)
+        analyze()
     }
 
-    private fun designCapacityMah(): Int = _diagnosis.value.report?.estimatedCapacityMah?.takeIf { it > 0 } ?: 5500
+    private fun designCapacityMah(): Int = _telemetry.value.topology.designCapacityMah.takeIf { it > 0 }
+        ?: _diagnosis.value.report?.estimatedCapacityMah?.takeIf { it > 0 }
+        ?: 5000
 
     private fun readChargingSettings() = ChargingSettings(
         chargingPrefs.autoMonitor, chargingPrefs.targetLevel, chargingPrefs.tempAlarmC, chargingPrefs.lastAutoStartFailedAt,
     )
 
-    /** [full] przelicza też średnią pojemność ze wszystkich sesji (cięższe, tylko przy wejściu na ekran). */
     fun refreshCharging(full: Boolean = false) = viewModelScope.launch {
         val design = designCapacityMah()
+        val topo = _telemetry.value.topology
         val state = withContext(Dispatchers.IO) {
             val sessions = chargingDb.sessions()
             val chosen = selectedSessionId?.let { id -> sessions.firstOrNull { it.id == id } }
@@ -390,7 +825,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val charger = reader.charger()
             val detail = chosen?.let { session ->
                 val samples = chargingDb.samples(session.id)
-                val summary = ChargingAnalyzer.summarize(samples, design)
+                val summary = ChargingAnalyzer.summarize(samples, design, topo)
                 val notes = summary?.let {
                     ChargingAnalyzer.notes(it, session.maxChargerW, design, wired = Plug.isWired(session.plug))
                 }.orEmpty()
@@ -400,7 +835,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var avgN = _charging.value.capacitySessions
             if (full) {
                 val caps = sessions.filter { !it.active }.take(10).mapNotNull {
-                    ChargingAnalyzer.summarize(chargingDb.samples(it.id), design)?.estimatedCapacityMah
+                    ChargingAnalyzer.summarize(chargingDb.samples(it.id), design, topo)?.estimatedCapacityMah
                 }
                 avg = caps.takeIf { it.isNotEmpty() }?.average()?.toInt()
                 avgN = caps.size
@@ -457,11 +892,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _chargingSettings.value = readChargingSettings()
     }
 
-    /** Czy pływająca nakładka jest na ekranie. */
     val overlayRunning: StateFlow<Boolean> = OverlayService.running
 
     private val _overlayFields = MutableStateFlow(OverlayPrefs(app).fields)
-    /** Pola wybrane do pokazania w dymku. */
     val overlayFields: StateFlow<Set<OverlayField>> = _overlayFields.asStateFlow()
 
     fun setOverlayField(field: OverlayField, on: Boolean) {
@@ -471,7 +904,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _overlayFields.value = next
     }
 
-    /** Włącza/wyłącza nakładkę. Gdy brak uprawnienia, UI otwiera ustawienia systemowe. */
     fun setOverlay(on: Boolean) {
         val app = getApplication<Application>()
         if (!on) {
@@ -481,9 +913,339 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Użytkownik chce nakładkę, ale najpierw musi nadać uprawnienie; po powrocie [refreshStatus] ją uruchomi. */
     fun wantOverlayAfterPermission() {
         OverlayPrefs(getApplication()).enabled = true
+    }
+
+    // --- Live Running Notification (every metric toggleable in Settings) ---
+    private val liveNotifPrefs = LiveNotifPrefs(app)
+    val liveNotifRunning: StateFlow<Boolean> = LiveMonitorService.running
+
+    private val _liveNotifMetrics = MutableStateFlow(liveNotifPrefs.metrics)
+    val liveNotifMetrics: StateFlow<Set<LiveNotifMetric>> = _liveNotifMetrics.asStateFlow()
+
+    private val _liveNotifInterval = MutableStateFlow(liveNotifPrefs.intervalSeconds)
+    val liveNotifInterval: StateFlow<Int> = _liveNotifInterval.asStateFlow()
+
+    private val _liveNotifShowPctIcon = MutableStateFlow(liveNotifPrefs.showPercentIcon)
+    val liveNotifShowPctIcon: StateFlow<Boolean> = _liveNotifShowPctIcon.asStateFlow()
+
+    fun setLiveNotifEnabled(on: Boolean) {
+        val app = getApplication<Application>()
+        if (on) {
+            if (!LiveMonitorService.enable(app)) {
+                _message.value = "System blocked starting live notification. Allow notifications and retry."
+            }
+        } else {
+            LiveMonitorService.disable(app)
+        }
+    }
+
+    fun setLiveNotifMetric(metric: LiveNotifMetric, on: Boolean) {
+        val next = if (on) _liveNotifMetrics.value + metric else _liveNotifMetrics.value - metric
+        if (next.isEmpty()) return
+        liveNotifPrefs.metrics = next
+        _liveNotifMetrics.value = next
+        LiveMonitorService.refreshNow(getApplication())
+    }
+
+    fun setLiveNotifInterval(seconds: Int) {
+        val clamped = seconds.coerceIn(2, 30)
+        liveNotifPrefs.intervalSeconds = clamped
+        _liveNotifInterval.value = clamped
+        LiveMonitorService.refreshNow(getApplication())
+    }
+
+    fun setLiveNotifShowPctIcon(on: Boolean) {
+        liveNotifPrefs.showPercentIcon = on
+        _liveNotifShowPctIcon.value = on
+        LiveMonitorService.refreshNow(getApplication())
+    }
+
+    // --- Forensics Sleep Session & Baseline Deltas ---
+    private val forensicsPrefs = app.getSharedPreferences("forensics", android.content.Context.MODE_PRIVATE)
+
+    private val _forensicsBaseline = MutableStateFlow(
+        forensicsPrefs.getString("baseline", null)?.let(ForensicsEngine::fromJson),
+    )
+    val forensicsBaseline: StateFlow<ForensicsBaseline?> = _forensicsBaseline.asStateFlow()
+
+    private val _autoSleepTracker = MutableStateFlow(forensicsPrefs.getBoolean("auto_sleep", true))
+    val autoSleepTracker: StateFlow<Boolean> = _autoSleepTracker.asStateFlow()
+
+    fun setAutoSleepTracker(on: Boolean) {
+        forensicsPrefs.edit().putBoolean("auto_sleep", on).apply()
+        _autoSleepTracker.value = on
+    }
+
+    fun markForensicsBaseline() {
+        val report = _diagnosis.value.report
+        if (report == null) {
+            _message.value = "Analyze battery stats first to mark a baseline"
+            return
+        }
+        val level = _live.value.lastOrNull()?.levelPct ?: reader.live().levelPct
+        val base = ForensicsEngine.captureBaseline(report, level, "Checkpoint")
+        forensicsPrefs.edit().putString("baseline", ForensicsEngine.toJson(base)).apply()
+        _forensicsBaseline.value = base
+        _message.value = "Sleep baseline saved at $level%"
+    }
+
+    // --- Per-App Control, Quarantine & Wakelock Blocker ---
+    private val appController = AppController(app)
+
+    private val _appControlState = MutableStateFlow<AppControlState?>(null)
+    val appControlState: StateFlow<AppControlState?> = _appControlState.asStateFlow()
+
+    private val _appControlBusy = MutableStateFlow(false)
+    val appControlBusy: StateFlow<Boolean> = _appControlBusy.asStateFlow()
+
+    /** Feedback shown directly inside AppControlSheet (never hidden behind ModalBottomSheet). */
+    private val _appControlMessage = MutableStateFlow<String?>(null)
+    val appControlMessage: StateFlow<String?> = _appControlMessage.asStateFlow()
+
+    fun clearAppControlMessage() {
+        _appControlMessage.value = null
+    }
+
+    fun inspectApp(pkg: String, uid: Int) = viewModelScope.launch {
+        _appControlBusy.value = true
+        _appControlState.value = appController.inspect(pkg, uid)
+        _appControlBusy.value = false
+    }
+
+    fun applyAppPreset(state: AppControlState, preset: QuarantinePreset) = viewModelScope.launch {
+        _appControlBusy.value = true
+        val msg = appController.applyPreset(state, preset)
+        _appControlMessage.value = msg
+        _message.value = msg
+        _appControlState.value = appController.inspect(state.packageName, state.uid)
+        _appControlBusy.value = false
+        refreshRestricted()
+        refreshStopped()
+    }
+
+    fun setAppStandbyBucket(state: AppControlState, bucket: Int) = viewModelScope.launch {
+        _appControlBusy.value = true
+        _appControlState.value = state.copy(standbyBucket = bucket)
+        val msg = appController.setStandbyBucket(state, bucket)
+        _appControlMessage.value = msg
+        _message.value = msg
+        _appControlState.value = appController.inspect(state.packageName, state.uid)
+        _appControlBusy.value = false
+    }
+
+    fun setAppBgAllowed(state: AppControlState, allow: Boolean) = viewModelScope.launch {
+        _appControlBusy.value = true
+        _appControlState.value = state.copy(runAnyInBg = if (allow) "allow" else "ignore")
+        val msg = appController.setBackgroundAllowed(state, allow)
+        _appControlMessage.value = msg
+        _message.value = msg
+        _appControlState.value = appController.inspect(state.packageName, state.uid)
+        _appControlBusy.value = false
+        refreshRestricted()
+    }
+
+    fun setAppWakeLockAllowed(state: AppControlState, allow: Boolean) = viewModelScope.launch {
+        _appControlBusy.value = true
+        _appControlState.value = state.copy(wakeLockOp = if (allow) "allow" else "ignore")
+        val msg = appController.setWakeLockAllowed(state, allow)
+        val refreshed = appController.inspect(state.packageName, state.uid)
+        _appControlState.value = refreshed
+        _appControlMessage.value = if (refreshed.wakeLockAllowed != allow && refreshed.shizukuAvailable) {
+            "$msg · OriginOS reported WAKE_LOCK=${refreshed.wakeLockOp}"
+        } else {
+            msg
+        }
+        _message.value = _appControlMessage.value
+        _appControlBusy.value = false
+    }
+
+    fun setAppDozeExempt(state: AppControlState, whitelisted: Boolean) = viewModelScope.launch {
+        _appControlBusy.value = true
+        _appControlState.value = state.copy(dozeWhitelisted = whitelisted)
+        val msg = appController.setDozeWhitelisted(state, whitelisted)
+        _appControlMessage.value = msg
+        _message.value = msg
+        _appControlState.value = appController.inspect(state.packageName, state.uid)
+        _appControlBusy.value = false
+    }
+
+    fun setAppSuspended(state: AppControlState, suspend: Boolean) = viewModelScope.launch {
+        _appControlBusy.value = true
+        _appControlState.value = state.copy(suspended = suspend)
+        val msg = appController.setSuspended(state, suspend)
+        _appControlMessage.value = msg
+        _message.value = msg
+        _appControlState.value = appController.inspect(state.packageName, state.uid)
+        _appControlBusy.value = false
+    }
+
+    fun forceStopAndRefresh(state: AppControlState) = viewModelScope.launch {
+        _appControlBusy.value = true
+        val msg = appController.forceStop(state.packageName)
+        _appControlMessage.value = msg
+        _message.value = msg
+        _appControlState.value = appController.inspect(state.packageName, state.uid)
+        _appControlBusy.value = false
+        refreshStopped()
+    }
+
+    fun restoreAppDefaults(pkg: String) = viewModelScope.launch {
+        val current = _appControlState.value ?: return@launch
+        _appControlBusy.value = true
+        val msg = appController.restoreDefaults(pkg, current.uid)
+        _appControlMessage.value = msg
+        _message.value = msg
+        _appControlState.value = appController.inspect(pkg, current.uid)
+        _appControlBusy.value = false
+        refreshRestricted()
+        refreshStopped()
+    }
+
+    // --- EnforceDoze Automation, Doze Session Log & Auto-Close Apps ---
+    private val dozePrefs = DozePrefs(app)
+    private val dozeDb = DozeDb(app)
+
+    private val _dozeEnabled = MutableStateFlow(dozePrefs.enabled)
+    val dozeEnabled: StateFlow<Boolean> = _dozeEnabled.asStateFlow()
+
+    private val _dozeDelaySeconds = MutableStateFlow(dozePrefs.delaySeconds)
+    val dozeDelaySeconds: StateFlow<Int> = _dozeDelaySeconds.asStateFlow()
+
+    private val _dozeDisableMotion = MutableStateFlow(dozePrefs.disableMotion)
+    val dozeDisableMotion: StateFlow<Boolean> = _dozeDisableMotion.asStateFlow()
+
+    private val _dozeAllowCharging = MutableStateFlow(dozePrefs.allowWhileCharging)
+    val dozeAllowCharging: StateFlow<Boolean> = _dozeAllowCharging.asStateFlow()
+
+    private val _autoCloseEnabled = MutableStateFlow(dozePrefs.autoCloseEnabled)
+    val autoCloseEnabled: StateFlow<Boolean> = _autoCloseEnabled.asStateFlow()
+
+    private val _autoCloseDelaySeconds = MutableStateFlow(dozePrefs.autoCloseDelaySeconds)
+    val autoCloseDelaySeconds: StateFlow<Int> = _autoCloseDelaySeconds.asStateFlow()
+
+    private val _autoClosePackages = MutableStateFlow(dozePrefs.autoClosePackages)
+    val autoClosePackages: StateFlow<Set<String>> = _autoClosePackages.asStateFlow()
+
+    private val _dozeSessions = MutableStateFlow<List<DozeSessionRecord>>(emptyList())
+    val dozeSessions: StateFlow<List<DozeSessionRecord>> = _dozeSessions.asStateFlow()
+
+    private val _dozeEvents = MutableStateFlow<List<DozeEventRecord>>(emptyList())
+    val dozeEvents: StateFlow<List<DozeEventRecord>> = _dozeEvents.asStateFlow()
+
+    val dozeRunning: StateFlow<Boolean> = EnforceDozeService.running
+    val dozeCurrentState: StateFlow<DeviceIdleSnapshot> = EnforceDozeService.currentState
+
+    fun refreshDozeData() = viewModelScope.launch(Dispatchers.IO) {
+        _dozeSessions.value = runCatching { dozeDb.sessions(40) }.getOrDefault(emptyList())
+        _dozeEvents.value = runCatching { dozeDb.events(80) }.getOrDefault(emptyList())
+        if (ShizukuShell.hasPermission()) {
+            val liveSnap = DozeController.queryState()
+            if (liveSnap.deepState != "UNKNOWN") {
+                _dozeLiveSnapshot.value = liveSnap
+            }
+        }
+    }
+
+    private val _dozeLiveSnapshot = MutableStateFlow(DeviceIdleSnapshot())
+    val dozeLiveSnapshot: StateFlow<DeviceIdleSnapshot> = _dozeLiveSnapshot.asStateFlow()
+
+    fun clearDozeLogs() = viewModelScope.launch(Dispatchers.IO) {
+        dozeDb.clearAll()
+        _dozeSessions.value = emptyList()
+        _dozeEvents.value = emptyList()
+        _message.value = "Doze session history cleared"
+    }
+
+    fun setDozeEnabled(on: Boolean) {
+        dozePrefs.enabled = on
+        _dozeEnabled.value = on
+        EnforceDozeService.sync(getApplication())
+        _message.value = if (on) {
+            if (ShizukuShell.hasPermission()) "Force Deep Doze enabled" else "Force Deep Doze enabled — grant Shizuku permission"
+        } else {
+            "Force Deep Doze disabled"
+        }
+    }
+
+    fun setDozeDelay(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 1800)
+        dozePrefs.delaySeconds = clamped
+        _dozeDelaySeconds.value = clamped
+    }
+
+    fun setDozeDisableMotion(on: Boolean) {
+        dozePrefs.disableMotion = on
+        _dozeDisableMotion.value = on
+    }
+
+    fun setDozeAllowCharging(on: Boolean) {
+        dozePrefs.allowWhileCharging = on
+        _dozeAllowCharging.value = on
+    }
+
+    fun forceDozeNow() = viewModelScope.launch {
+        if (!ShizukuShell.hasPermission()) {
+            _message.value = "Shizuku permission required for Force Deep Doze"
+            return@launch
+        }
+        val app = getApplication<Application>()
+        if (EnforceDozeService.running.value) {
+            EnforceDozeService.forceNow(app)
+        } else {
+            val snap = DozeController.forceDeepDoze(dozePrefs.disableMotion)
+            _dozeLiveSnapshot.value = snap
+            withContext(Dispatchers.IO) {
+                dozeDb.logEvent("FORCED_DEEP", snap.deepState, "Manual Deep Doze triggered")
+            }
+        }
+        _message.value = "Deep Doze triggered via Shizuku"
+        refreshDozeData()
+    }
+
+    fun exitDozeNow() = viewModelScope.launch {
+        if (!ShizukuShell.hasPermission()) {
+            _message.value = "Shizuku permission required to exit Force Deep Doze"
+            return@launch
+        }
+        val app = getApplication<Application>()
+        if (EnforceDozeService.running.value) {
+            EnforceDozeService.exitNow(app)
+        } else {
+            val snap = DozeController.exitForcedDoze(dozePrefs.disableMotion)
+            _dozeLiveSnapshot.value = snap
+            withContext(Dispatchers.IO) {
+                dozeDb.logEvent("UNFORCE", snap.deepState, "Manual exit from Deep Doze")
+            }
+        }
+        _message.value = "Exited Forced Deep Doze"
+        refreshDozeData()
+    }
+
+    fun setAutoCloseEnabled(on: Boolean) {
+        dozePrefs.autoCloseEnabled = on
+        _autoCloseEnabled.value = on
+        EnforceDozeService.sync(getApplication())
+        _message.value = if (on) "Auto-Close engine enabled" else "Auto-Close engine disabled"
+    }
+
+    fun setAutoCloseDelay(seconds: Int) {
+        dozePrefs.autoCloseDelaySeconds = seconds
+        _autoCloseDelaySeconds.value = seconds
+    }
+
+    fun setAutoClosePackage(pkg: String, on: Boolean) {
+        val next = dozePrefs.setAutoClosePackage(pkg, on)
+        _autoClosePackages.value = next
+        if (on && !_autoCloseEnabled.value) {
+            dozePrefs.autoCloseEnabled = true
+            _autoCloseEnabled.value = true
+        }
+        EnforceDozeService.sync(getApplication())
+        val msg = if (on) "Added $pkg to Auto-Close" else "Removed $pkg from Auto-Close"
+        _appControlMessage.value = msg
+        _message.value = msg
     }
 
     fun requestTab(index: Int) {
@@ -499,7 +1261,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private companion object {
-        /** Krócej ekran zgaszony = %/h zbyt przypadkowy, żeby porównywać cykle. */
         const val MIN_SCREEN_OFF_FOR_RATE_MS = 3_600_000L
     }
 }

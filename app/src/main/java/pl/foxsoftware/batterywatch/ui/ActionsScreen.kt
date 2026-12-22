@@ -35,7 +35,7 @@ import pl.foxsoftware.batterywatch.domain.FindingsEngine.fmt
 import pl.foxsoftware.batterywatch.domain.FixAction
 
 @Composable
-fun ActionsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
+fun ActionsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit, scrollable: Boolean = true) {
     val snap by vm.snapshot.collectAsState()
     val shizuku by vm.shizuku.collectAsState()
     val applied by vm.applied.collectAsState()
@@ -44,7 +44,8 @@ fun ActionsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
     val stopped by vm.stopped.collectAsState()
     LaunchedEffect(Unit) { vm.refreshStatus() }
 
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+    val mod = if (scrollable) Modifier.verticalScroll(rememberScrollState()).padding(16.dp) else Modifier.fillMaxWidth()
+    Column(mod) {
         SectionTitle(stringResource(R.string.act_settings))
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp)) {

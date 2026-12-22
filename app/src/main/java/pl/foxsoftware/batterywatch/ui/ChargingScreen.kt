@@ -1,24 +1,35 @@
 package pl.foxsoftware.batterywatch.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import android.text.format.DateFormat
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,29 +37,41 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import pl.foxsoftware.batterywatch.R
 import pl.foxsoftware.batterywatch.data.ChargeSession
 import pl.foxsoftware.batterywatch.data.ChargerInfo
+import pl.foxsoftware.batterywatch.domain.BatteryMath
+import pl.foxsoftware.batterywatch.domain.BatteryTopologyDetector
 import pl.foxsoftware.batterywatch.domain.ChargeNote
 import pl.foxsoftware.batterywatch.domain.ChargingAnalyzer
-import android.text.format.DateFormat
+import pl.foxsoftware.batterywatch.overlay.OverlayField
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 @Composable
 fun ChargingScreen(vm: MainViewModel) {
     val state by vm.charging.collectAsState()
+    val liveSamples by vm.live.collectAsState()
     val active by vm.chargingActive.collectAsState()
     val settings by vm.chargingSettings.collectAsState()
+    val telemetry by vm.telemetry.collectAsState()
+    val activeTest by vm.activeChargerTest.collectAsState()
     val ctx = LocalContext.current
+    val tokens = LocalBatteryTokens.current
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun ensureNotifications() {
@@ -60,13 +83,236 @@ fun ChargingScreen(vm: MainViewModel) {
     LaunchedEffect(Unit) {
         ensureNotifications()
         vm.refreshCharging(full = true)
+        vm.refreshTelemetry(probeSysfs = false)
     }
-    // Odświeżanie co 10 s tylko, gdy ekran jest widoczny; po powrocie z tła od razu
+    RepeatWhileVisible(2_000) { vm.sampleLive() }
     RepeatWhileVisible(ChargingMonitorInterval) { vm.refreshCharging() }
-    // Po starcie/zatrzymaniu usługi przeładuj od razu
     LaunchedEffect(active) { vm.refreshCharging(full = active == null) }
 
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+    val topo = telemetry.topology
+    val s = liveSamples.lastOrNull()
+    val capMah = telemetry.healthEstimate?.measuredFullMah?.toInt() ?: topo.designCapacityMah
+
+    // Live signed current: positive = charging into battery, negative = discharging from battery
+    val currentSeriesMa = liveSamples.takeLast(60).map { (-topo.equivalentCurrentMa(it.dischargeMa)).toFloat() }
+    val liveSignedMa = s?.let { -topo.equivalentCurrentMa(it.dischargeMa) } ?: 0.0
+    val livePowerW = s?.let { abs(topo.packPowerW(-it.dischargeMa, it.voltageMv)) } ?: 0.0
+    val avg1MinMa = liveSamples.takeLast(30).takeIf { it.isNotEmpty() }
+        ?.map { topo.equivalentCurrentMa(it.dischargeMa) }?.average() ?: 0.0
+    val isChargingNow = s?.charging == true && liveSignedMa >= -10
+    val ratePctPerHour = if (capMah > 0) abs(avg1MinMa) / capMah * 100.0 else 0.0
+    val timeLeftMs = when {
+        s == null || ratePctPerHour < 0.05 -> null
+        isChargingNow && s.levelPct < 100 -> BatteryMath.chargeEtaMs(s.levelPct, 100, abs(avg1MinMa), capMah)
+        !isChargingNow -> ((s.levelPct / ratePctPerHour) * 3_600_000.0).toLong()
+        else -> null
+    }
+    var testName by remember { mutableStateOf("") }
+
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Charging", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(top = 4.dp))
+
+        // --- HERO LIVE POWER CARD (matches Screenshot 2) ---
+        ExpressiveCard(hero = true) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                StatusPill(
+                    text = s?.let { "${it.levelPct}% ${if (isChargingNow) "Charging" else "Discharging"}" } ?: "Reading…",
+                    color = if (isChargingNow) tokens.good else tokens.amber,
+                    containerColor = if (isChargingNow) tokens.goodContainer else tokens.warningContainer,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    BatteryTopologyDetector.shortLabel(topo.topology),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (topo.isDualCell) tokens.infoBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                if (isChargingNow) "Power Into Battery" else "Power From Battery",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    "%.1f".format(livePowerW),
+                    style = MaterialTheme.typography.displayLarge,
+                    color = if (isChargingNow) tokens.good else tokens.amber,
+                )
+                Text(
+                    " W",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = (if (isChargingNow) tokens.good else tokens.amber).copy(alpha = 0.8f),
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+
+            // Nested summary box
+            NestedBox {
+                Text(
+                    if (isChargingNow) "Estimated Time To Full" else "Time Left At This Rate",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    timeLeftMs?.let(::formatDurationCompact) ?: "–",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(8.dp))
+                MetricRow(
+                    if (isChargingNow) "Charge Rate" else "Drain",
+                    "%.1f%%/hour".format(ratePctPerHour),
+                )
+                MetricRow(
+                    "Average Current (1 min)",
+                    "%.0f mA".format(abs(avg1MinMa)),
+                )
+                Text(
+                    "Exact pack power P = V_pack × I_series (${if (topo.isDualCell) "2S/2P corrected" else "1S"}).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Current", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Text(
+                    "%+.0f mA".format(liveSignedMa),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (liveSignedMa >= 0) tokens.good else tokens.amber,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            AreaGlowChart(
+                values = currentSeriesMa,
+                height = 140.dp,
+                lineColor = if (isChargingNow) tokens.good else tokens.amber,
+                referenceLine = 0f,
+                leftAxisLabel = "Last ~2 min while open · >0 charging, <0 discharging",
+            )
+
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = tokens.cardBorder)
+            Spacer(Modifier.height(6.dp))
+            MetricRow("Source", plugLabel(s?.plugged) ?: "On Battery")
+            MetricRow("Status", state.charger?.let { stringResource(it.statusLabel) } ?: "–")
+            MetricRow("Level", s?.let { "${it.levelPct}%" } ?: "–")
+            MetricRow(
+                "Current (1S-Equiv)",
+                "%+.0f mA".format(liveSignedMa),
+                sub = if (topo.currentMultiplierForEquiv > 1.0 && s != null) "Series loop: %+d mA".format(-s.dischargeMa) else null,
+            )
+            MetricRow(
+                "Voltage",
+                s?.let { "%.3f V".format(topo.packVoltageMv(it.voltageMv) / 1000.0) } ?: "–",
+                sub = if (topo.isDualCell && s != null) "Per-cell: %.3f V".format(topo.cellVoltageMv(s.voltageMv) / 1000.0) else null,
+            )
+            MetricRow("Battery Type", BatteryTopologyDetector.fullLabel(topo.topology))
+            MetricRow("Temperature", s?.let { "%.1f °C".format(it.temperatureC) } ?: "–")
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "This is the net power entering/leaving the battery pack. Charger ratings (e.g. 120 W FlashCharge / SUPERVOOC) are peak input; part is lost as heat and part powers the phone.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        // --- CHARGER AND CABLE TEST CARD (matches Screenshot 2) ---
+        ExpressiveCard {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Charger And Cable Test", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(
+                    plugLabel(s?.plugged) ?: "On Battery",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (s?.plugged != null) tokens.good else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Plug in the charger and cable you want to benchmark. Best between 20% and 70% while the phone is cool.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            if (activeTest != null) {
+                NestedBox {
+                    Text("Testing in progress… (${activeTest!!.powerSamplesW.size} samples)", style = MaterialTheme.typography.labelMedium, color = tokens.amber)
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        GridMetric("Peak Power", "%.1f W".format(activeTest!!.peakW), Modifier.weight(1f), tokens.good)
+                        GridMetric("Avg Power", "%.1f W".format(activeTest!!.avgW), Modifier.weight(1f))
+                        GridMetric("Max Temp", "%.1f °C".format(activeTest!!.maxTempC), Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = testName,
+                        onValueChange = { testName = it },
+                        label = { Text("Label (e.g. 120W Stock Cable)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { vm.stopAndSaveChargerTest(testName); testName = "" },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Save Result") }
+                        OutlinedButton(
+                            onClick = vm::cancelChargerTest,
+                            shape = RoundedCornerShape(14.dp),
+                        ) { Text("Cancel") }
+                    }
+                }
+            } else {
+                Button(
+                    onClick = vm::startChargerTest,
+                    enabled = s?.charging == true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.amber),
+                ) {
+                    Text(if (s?.charging == true) "Start Charger Test" else "Plug In To Test")
+                }
+            }
+
+            if (telemetry.chargerTests.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                Text("YOUR CHARGERS AND CABLES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                telemetry.chargerTests.forEachIndexed { idx, t ->
+                    if (idx > 0) HorizontalDivider(color = tokens.cardBorder.copy(alpha = 0.6f))
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(t.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(
+                                "${dateTime(t.timestamp)} · avg %.1f W · max %.1f °C".format(t.avgW, t.maxTempC),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            "%.1f W".format(t.peakW),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = tokens.amber,
+                        )
+                        TextButton(onClick = { vm.deleteChargerTest(t.id) }) {
+                            Text("×", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- FLOATING LIVE OVERLAY ---
+        CompactOverlayCard(vm)
+
+        // --- AUTOMATIC MONITOR CONTROLS ---
         MonitorCard(
             charger = state.charger,
             active = active != null,
@@ -78,112 +324,132 @@ fun ChargingScreen(vm: MainViewModel) {
             onAuto = vm::setAutoMonitor,
         )
 
-        val off = stringResource(R.string.off)
-        SectionTitle(stringResource(R.string.ch_alerts))
-        Text(stringResource(R.string.ch_notify_at), style = MaterialTheme.typography.labelMedium)
-        ChipRow(listOf(0 to off, 80 to "80%", 85 to "85%", 90 to "90%", 100 to "100%"), settings.targetLevel, vm::setTargetLevel)
-        Text(stringResource(R.string.ch_temp_alarm), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
-        ChipRow(listOf(0 to off, 40 to "40 °C", 42 to "42 °C", 45 to "45 °C"), settings.tempAlarmC, vm::setTempAlarm)
-
-        state.charger?.let { BatteryInfoCard(it, state.avgCapacityMah, state.capacitySessions) }
-
+        // --- CHARGE HISTORY & SELECTED SESSION DETAIL ---
         val d = state.detail
-        if (d == null) {
-            SectionTitle(stringResource(R.string.ch_sessions))
-            Text(stringResource(R.string.ch_no_sessions), style = MaterialTheme.typography.bodySmall)
-            return@Column
-        }
-
-        val s = d.summary
-        SectionTitle(
-            if (d.session.active) stringResource(R.string.ch_current)
-            else stringResource(R.string.ch_session_from, dateTime(d.session.startTs)),
-        )
-        if (s == null) {
-            Text(stringResource(R.string.ch_collecting), style = MaterialTheme.typography.bodySmall)
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatTile(
-                    stringResource(R.string.ch_level), "${s.startLevel}→${s.endLevel}%", Modifier.weight(1f),
-                    duration(s.durationMs) + (plugLabel(d.session.plug)?.let { " · $it" } ?: ""),
-                )
-                StatTile(
-                    stringResource(R.string.ch_rate),
-                    s.pctPerHour?.let { "%.0f %%/h".format(it) } ?: "–",
-                    Modifier.weight(1f),
-                    s.etaFullMs?.let { stringResource(R.string.ch_eta_full, duration(it)) }
-                        ?: s.timeTo80Ms?.let { stringResource(R.string.ch_to80, duration(it)) },
-                )
+        ExpressiveCard {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Charge History", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                ExportCsvButton("charging", vm::exportCharging, enabled = state.sessions.isNotEmpty())
             }
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatTile(
-                    stringResource(R.string.ch_added),
-                    "%.0f mAh".format(s.mahAdded),
-                    Modifier.weight(1f),
-                    s.estimatedCapacityMah?.let { stringResource(R.string.ch_capacity_sub, it) }
-                        ?: stringResource(if (s.mahFromCounter) R.string.ch_counter else R.string.ch_from_current),
+            Spacer(Modifier.height(6.dp))
+            if (state.sessions.isEmpty()) {
+                Text(
+                    stringResource(R.string.ch_no_sessions),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                StatTile(
-                    stringResource(R.string.ch_power), "%.1f W".format(s.peakPowerW), Modifier.weight(1f),
-                    stringResource(R.string.ch_power_sub, s.avgPowerW, s.peakCurrentMa),
-                )
-            }
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatTile(
-                    stringResource(R.string.temperature),
-                    "%.1f °C".format(s.maxTempC),
-                    Modifier.weight(1f),
-                    stringResource(R.string.ch_temp_sub, s.avgTempC) +
-                        if (s.minutesAbove40C >= 1) " · >40 °C: %.0f min".format(s.minutesAbove40C) else "",
-                )
-                StatTile(
-                    stringResource(R.string.screen_on),
-                    "%.0f%%".format(s.screenOnFraction * 100),
-                    Modifier.weight(1f),
-                    if (s.minutesAtFull >= 1) stringResource(R.string.ch_at_full, duration((s.minutesAtFull * 60_000).toLong()))
-                    else stringResource(R.string.ch_of_charging_time),
-                )
-            }
-            d.notes.forEach { NoteCard(it) }
-        }
-
-        if (d.samples.size >= 2) {
-            val down = { v: List<Float> -> ChargingAnalyzer.downsample(v) }
-            SectionTitle(stringResource(R.string.chart_level))
-            LineChart(down(d.samples.map { it.levelPct.toFloat() }), maxY = 100f, caption = duration(d.samples.last().timestamp - d.samples.first().timestamp))
-            SectionTitle(stringResource(R.string.chart_current_bg))
-            LineChart(
-                down(d.samples.map { it.currentMa.toFloat() }),
-                minY = 0f,
-                shade = down(d.samples.map { if (it.screenOn) 1f else 0f }),
-            )
-            SectionTitle(stringResource(R.string.chart_power))
-            LineChart(down(d.samples.map { it.powerW.toFloat() }), minY = 0f)
-            SectionTitle(stringResource(R.string.chart_temperature))
-            LineChart(down(d.samples.map { it.temperatureC.toFloat() }))
-            SectionTitle(stringResource(R.string.chart_voltage))
-            LineChart(down(d.samples.map { it.voltageMv.toFloat() }))
-        }
-
-        SectionTitle(stringResource(R.string.ch_history))
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(vertical = 4.dp)) {
-                state.sessions.forEach { session ->
-                    SessionRow(session, selected = session.id == d.session.id, onClick = { vm.selectChargingSession(session.id) })
+            } else {
+                state.sessions.forEachIndexed { idx, session ->
+                    if (idx > 0) HorizontalDivider(color = tokens.cardBorder.copy(alpha = 0.6f))
+                    SessionRow(
+                        session,
+                        selected = session.id == d?.session?.id,
+                        onClick = { vm.selectChargingSession(session.id) },
+                    )
                 }
             }
         }
-        if (!d.session.active) {
-            Row(Modifier.padding(top = 8.dp)) {
-                TextButton(onClick = { vm.selectChargingSession(null) }) { Text(stringResource(R.string.ch_show_latest)) }
-                TextButton(onClick = { vm.deleteChargingSession(d.session.id) }) { Text(stringResource(R.string.ch_delete_session)) }
+
+        if (d != null && d.summary != null) {
+            val sum = d.summary
+            ExpressiveCard {
+                Text(
+                    if (d.session.active) "Current Session Detail" else "Session ${dateTime(d.session.startTs)}",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    GridMetric("Level", "${sum.startLevel}→${sum.endLevel}%", Modifier.weight(1f))
+                    GridMetric("Added", "%.0f mAh".format(sum.mahAdded), Modifier.weight(1f))
+                    GridMetric("Energy", "%.2f Wh".format(sum.energyWh), Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    GridMetric("Peak Power", "%.1f W".format(sum.peakPowerW), Modifier.weight(1f), tokens.amber)
+                    GridMetric("Avg Power", "%.1f W".format(sum.avgPowerW), Modifier.weight(1f))
+                    GridMetric("Max Temp", "%.1f °C".format(sum.maxTempC), Modifier.weight(1f))
+                }
+                sum.estimatedCapacityMah?.let { estCap ->
+                    Spacer(Modifier.height(8.dp))
+                    MetricRow(
+                        "OLS Capacity Estimate",
+                        formatMah(estCap),
+                        sub = sum.rSquared?.let { "R² = %.3f".format(it) } ?: "Endpoint delta",
+                        valueColor = tokens.good,
+                    )
+                }
+                d.notes.forEach { NoteCard(it) }
+                if (d.samples.size >= 2) {
+                    val down = { v: List<Float> -> ChargingAnalyzer.downsample(v) }
+                    Spacer(Modifier.height(10.dp))
+                    Text("Charging Power [W]", style = MaterialTheme.typography.labelMedium)
+                    AreaGlowChart(down(d.samples.map { abs(topo.packPowerW(it.currentMa, it.voltageMv)).toFloat() }), height = 110.dp, minY = 0f)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Temperature [°C]", style = MaterialTheme.typography.labelMedium)
+                    AreaGlowChart(down(d.samples.map { it.temperatureC.toFloat() }), height = 100.dp, lineColor = tokens.warning)
+                }
+                if (!d.session.active) {
+                    Row(Modifier.padding(top = 6.dp)) {
+                        TextButton(onClick = { vm.selectChargingSession(null) }) { Text(stringResource(R.string.ch_show_latest)) }
+                        TextButton(onClick = { vm.deleteChargingSession(d.session.id) }) {
+                            Text(stringResource(R.string.ch_delete_session), color = tokens.danger)
+                        }
+                    }
+                }
             }
         }
-        ExportCsvButton("charging", vm::exportCharging, Modifier.padding(top = 8.dp))
+        Spacer(Modifier.height(12.dp))
     }
 }
 
 private const val ChargingMonitorInterval = 10_000L
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CompactOverlayCard(vm: MainViewModel) {
+    val ctx = LocalContext.current
+    val running by vm.overlayRunning.collectAsState()
+    val fields by vm.overlayFields.collectAsState()
+    val needPerm = stringResource(R.string.overlay_perm_needed)
+    ExpressiveCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.overlay_title), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    stringResource(R.string.overlay_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = running, onCheckedChange = { on ->
+                if (on && !Settings.canDrawOverlays(ctx)) {
+                    vm.wantOverlayAfterPermission()
+                    Toast.makeText(ctx, needPerm, Toast.LENGTH_LONG).show()
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")),
+                    )
+                } else {
+                    vm.setOverlay(on)
+                }
+            })
+        }
+        if (running) {
+            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OverlayField.entries.forEach { f ->
+                    val checked = f in fields
+                    val name = stringResource(f.label)
+                    FilterChip(
+                        selected = checked,
+                        onClick = { vm.setOverlayField(f, !checked) },
+                        label = { Text(f.unit) },
+                        enabled = !(checked && fields.size == 1),
+                        modifier = Modifier.semantics { contentDescription = name },
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun MonitorCard(
@@ -196,122 +462,86 @@ private fun MonitorCard(
     onStop: () -> Unit,
     onAuto: (Boolean) -> Unit,
 ) {
-    val container = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = container)) {
-        Column(Modifier.padding(12.dp)) {
-            val title = when {
-                active -> activeSince?.let { stringResource(R.string.ch_monitor_active_since, time(it)) }
-                    ?: stringResource(R.string.ch_monitor_active)
-                charger?.connected == true -> stringResource(R.string.ch_plugged_monitor_off, plugLabel(charger.plugged).orEmpty())
-                else -> stringResource(R.string.ch_unplugged)
-            }
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                when {
-                    active -> stringResource(R.string.ch_active_desc)
-                    charger?.connected == true -> stringResource(R.string.ch_battery_status, stringResource(charger.statusLabel))
-                    autoMonitor -> stringResource(R.string.ch_auto_desc)
-                    else -> stringResource(R.string.ch_manual_desc)
-                },
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (active) {
-                    OutlinedButton(onClick = onStop) { Text(stringResource(R.string.stop)) }
-                } else {
-                    Button(onClick = onStart, enabled = charger?.connected == true) { Text(stringResource(R.string.ch_monitor_now)) }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.ch_auto_start), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(checked = autoMonitor, onCheckedChange = onAuto)
-            }
-            if (autoMonitor && autoStartFailedAt > 0 && !active) {
+    val tokens = LocalBatteryTokens.current
+    ExpressiveCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    stringResource(R.string.ch_auto_blocked, dateTime(autoStartFailedAt)),
+                    when {
+                        active -> activeSince?.let { stringResource(R.string.ch_monitor_active_since, time(it)) }
+                            ?: stringResource(R.string.ch_monitor_active)
+                        charger?.connected == true -> stringResource(R.string.ch_plugged_monitor_off, plugLabel(charger.plugged).orEmpty())
+                        else -> "Charge Session Recorder"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    if (active) stringResource(R.string.ch_active_desc) else stringResource(R.string.ch_auto_desc),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 4.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (active) {
+                OutlinedButton(onClick = onStop, shape = RoundedCornerShape(14.dp)) { Text(stringResource(R.string.stop)) }
+            } else {
+                Button(
+                    onClick = onStart,
+                    enabled = charger?.connected == true,
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text("Record") }
+            }
         }
-    }
-}
-
-@Composable
-private fun BatteryInfoCard(c: ChargerInfo, avgCapacity: Int?, capacitySessions: Int) {
-    SectionTitle(stringResource(R.string.ch_battery_charger))
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            KeyValueRow(
-                stringResource(R.string.ch_power_source),
-                plugLabel(c.plugged) ?: stringResource(R.string.none),
-                stringResource(c.statusLabel),
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.ch_auto_start), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Switch(checked = autoMonitor, onCheckedChange = onAuto)
+        }
+        if (autoMonitor && autoStartFailedAt > 0 && !active) {
+            Text(
+                stringResource(R.string.ch_auto_blocked, dateTime(autoStartFailedAt)),
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.danger,
+                modifier = Modifier.padding(top = 4.dp),
             )
-            c.maxChargerW?.let {
-                KeyValueRow(stringResource(R.string.ch_charger_declared), "%.1f W".format(it), stringResource(R.string.ch_charger_declared_sub))
-            }
-            KeyValueRow(stringResource(R.string.ch_health), stringResource(c.health), c.technology)
-            c.stateOfHealthPct?.let { KeyValueRow("State of Health", "$it%") }
-            c.cycleCount?.let { KeyValueRow(stringResource(R.string.ch_cycles), "$it") }
-            avgCapacity?.let {
-                KeyValueRow(stringResource(R.string.ch_est_capacity), "$it mAh", pluralStringResource(R.plurals.ch_est_capacity_sub, capacitySessions, capacitySessions))
-            }
         }
     }
 }
 
 @Composable
 private fun NoteCard(n: ChargeNote) {
-    Card(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Column(Modifier.padding(12.dp)) {
-            Text(n.title.asString(), style = MaterialTheme.typography.titleSmall, color = severityColor(n.severity))
-            Text(n.detail.asString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    NestedBox(Modifier.padding(top = 8.dp)) {
+        Text(n.title.asString(), style = MaterialTheme.typography.titleSmall, color = severityColor(n.severity))
+        Text(n.detail.asString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 private fun SessionRow(s: ChargeSession, selected: Boolean, onClick: () -> Unit) {
-    val levels = if (s.startLevel != null && s.endLevel != null) "${s.startLevel}→${s.endLevel}%" else "–"
-    val dur = duration((s.endTs ?: System.currentTimeMillis()) - s.startTs)
-    val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    val tokens = LocalBatteryTokens.current
+    val levels = if (s.startLevel != null && s.endLevel != null) "${s.startLevel}% → ${s.endLevel}%" else "–"
+    val dur = formatDurationCompact((s.endTs ?: System.currentTimeMillis()) - s.startTs)
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 if (s.active) stringResource(R.string.ch_ongoing, dateTime(s.startTs)) else dateTime(s.startTs),
                 style = MaterialTheme.typography.bodyMedium,
-                color = color,
-                fontWeight = if (selected) FontWeight.SemiBold else null,
+                color = if (selected) tokens.amber else MaterialTheme.colorScheme.onSurface,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             )
             Text(
-                "$levels · $dur" + (plugLabel(s.plug)?.let { " · $it" } ?: ""),
-                style = MaterialTheme.typography.bodySmall,
+                "$dur · " + (plugLabel(s.plug) ?: "AC") + (s.maxTempC?.let { " · Max %.1f °C".format(it) } ?: ""),
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Column(horizontalAlignment = Alignment.End) {
-            s.maxTempC?.let { Text("%.1f °C".format(it), style = MaterialTheme.typography.bodyMedium) }
-            s.peakMa?.let { Text("$it mA", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text(levels, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+            s.peakMa?.let { Text("$it mA", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
-}
-
-@Composable
-private fun ChipRow(options: List<Pair<Int, String>>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { (v, label) ->
-            FilterChip(selected = selected == v, onClick = { onSelect(v) }, label = { Text(label) })
-        }
-    }
-}
-
-private fun duration(ms: Long): String {
-    val min = ms / 60_000
-    return if (min < 60) "$min min" else "${min / 60} h ${min % 60} min"
 }
 
 private fun format(skeleton: String, ts: Long): String {
@@ -320,4 +550,4 @@ private fun format(skeleton: String, ts: Long): String {
 }
 
 private fun time(ts: Long) = format("jm", ts)
-private fun dateTime(ts: Long) = format("ddMMjm", ts)
+private fun dateTime(ts: Long) = format("dMMMjm", ts)

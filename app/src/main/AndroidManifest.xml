@@ -55,6 +55,24 @@
                 android:value="Floating overlay showing live battery current, power and temperature" />
         </service>
 
+        <service
+            android:name=".overlay.LiveMonitorService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Ongoing customizable live battery status notification" />
+        </service>
+
+        <service
+            android:name=".doze.EnforceDozeService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Automated Deep Doze enforcement and background app auto-close via Shizuku" />
+        </service>
+
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"

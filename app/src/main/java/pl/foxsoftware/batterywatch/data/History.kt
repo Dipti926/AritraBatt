@@ -140,7 +140,7 @@ class HistoryWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val usm = context.getSystemService(UsageStatsManager::class.java)
             val events = try {
                 usm.queryEvents(from, to)
-            } catch (_: SecurityException) {
+            } catch (_: Exception) {
                 return if (screenOnNow) 1.0 else 0.0
             }
             val changes = mutableListOf<Pair<Long, Boolean>>()

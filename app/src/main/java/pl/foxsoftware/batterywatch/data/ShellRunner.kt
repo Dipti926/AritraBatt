@@ -25,10 +25,19 @@ object ShellRunner {
     suspend fun dumpsys(vararg args: String): String = withContext(Dispatchers.IO) {
         val service = args.firstOrNull() ?: "?"
         try {
-            checked(exec(listOf("dumpsys", *args)), service)
+            val out = checked(exec(listOf("dumpsys", *args)), service)
+            if (out.isBlank() || out.trimStart().startsWith("Error ")) {
+                viaShizuku(args, service) ?: out
+            } else {
+                out
+            }
         } catch (e: PermissionDeniedException) {
             viaShizuku(args, service) ?: throw e
         } catch (e: ServiceUnavailableException) {
+            viaShizuku(args, service) ?: throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             viaShizuku(args, service) ?: throw e
         }
     }
@@ -41,7 +50,7 @@ object ShellRunner {
             checked(r.stdout, service).takeIf { it.isNotBlank() }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }

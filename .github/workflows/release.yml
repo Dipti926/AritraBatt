@@ -38,13 +38,17 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          {
-            echo "storeFile=$RUNNER_TEMP/release.jks"
-            echo "storePassword=$KEYSTORE_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PASSWORD"
-          } > keystore.properties
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            {
+              echo "storeFile=$RUNNER_TEMP/release.jks"
+              echo "storePassword=$KEYSTORE_PASSWORD"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "keyPassword=$KEY_PASSWORD"
+            } > keystore.properties
+          else
+            echo "KEYSTORE_BASE64 not set; falling back to debug signing config."
+          fi
 
       - name: Testy i budowanie
         run: ./gradlew testDebugUnitTest assembleRelease
@@ -53,7 +57,7 @@ jobs:
         id: apk
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          APK="BatteryWatch-$VERSION.apk"
+          APK="AritraBatt-$VERSION.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK"
           sha256sum "$APK" > "$APK.sha256"
           echo "file=$APK" >> "$GITHUB_OUTPUT"
@@ -67,11 +71,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          # Notatki z sekcji danej wersji w CHANGELOG.md
-          awk -v v="$VERSION" '$0 ~ "^## \\["v"\\]"{f=1;next} /^## \[/{f=0} f' CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" \
-            "${{ steps.apk.outputs.file }}" "${{ steps.apk.outputs.file }}.sha256" \
-            --title "$VERSION" --notes-file notes.md
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists; uploading release asset."
+            gh release upload "$GITHUB_REF_NAME" \
+              "${{ steps.apk.outputs.file }}" "${{ steps.apk.outputs.file }}.sha256" \
+              --clobber
+          else
+            awk -v v="$VERSION" '$0 ~ "^## \\["v"\\]"{f=1;next} /^## \[/{f=0} f' CHANGELOG.md > notes.md || true
+            if [ ! -s notes.md ]; then
+              echo "AritraBatt $VERSION" > notes.md
+            fi
+            gh release create "$GITHUB_REF_NAME" \
+              "${{ steps.apk.outputs.file }}" "${{ steps.apk.outputs.file }}.sha256" \
+              --title "AritraBatt $VERSION" --notes-file notes.md
+          fi
 
       - name: Sprzątanie klucza
         if: always()

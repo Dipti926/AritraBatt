@@ -44,6 +44,12 @@ data class ChargeSummary(
     val timeTo80Ms: Long?,
     /** Szacowany czas do 100% od ostatniej próbki. */
     val etaFullMs: Long?,
+    /** Total energy added in Watt-hours (exact trapezoidal integral of pack power). */
+    val energyWh: Double = 0.0,
+    /** R² goodness-of-fit when capacity was estimated by OLS linear regression. */
+    val rSquared: Double? = null,
+    /** Ratio of raw integrated current to raw charge counter delta (for 2S HAL verification). */
+    val currentToCounterRatio: Double? = null,
 )
 
 /** [id] jest stały (do testów i kluczy UI), tekst rozwiązuje UI. */
@@ -58,16 +64,23 @@ object ChargingAnalyzer {
     /** Przerwy dłuższe niż to (np. zabity proces) nie są liczone jako czas ładowania. */
     private const val MAX_GAP_MS = 120_000L
 
-    fun summarize(samples: List<ChargeSample>, capacityHintMah: Int = 5500): ChargeSummary? {
+    fun summarize(
+        samples: List<ChargeSample>,
+        capacityHintMah: Int = 5500,
+        topology: BatteryTopologyResult? = null,
+    ): ChargeSummary? {
         if (samples.size < 2) return null
         val first = samples.first()
         val last = samples.last()
 
         var totalMs = 0L
-        var mahIntegral = 0.0
-        var maMs = 0.0; var wMs = 0.0; var tempMs = 0.0
+        var maMs = 0.0; var tempMs = 0.0
         var above40 = 0L; var atFull = 0L; var paused = 0L; var throttled = 0L
         var onMs = 0L; var onMaMs = 0.0; var offMs = 0L; var offMaMs = 0.0
+
+        val capMult = topology?.capacityMultiplier ?: 1.0
+        val iMult = topology?.currentMultiplierForEquiv ?: 1.0
+        val integration = BatteryMath.integrate(samples, topology)
 
         // Szczytowy prąd poniżej 80%: punkt odniesienia do wykrywania dławienia temperaturowego
         val peakBelow80 = samples.filter { it.levelPct < 80 && it.status == STATUS_CHARGING }.maxOfOrNull { it.currentMa } ?: 0
@@ -76,10 +89,8 @@ object ChargingAnalyzer {
             val dt = b.timestamp - a.timestamp
             if (dt <= 0 || dt > MAX_GAP_MS) continue
             totalMs += dt
-            mahIntegral += a.currentMa * dt / 3_600_000.0
-            maMs += a.currentMa.toDouble() * dt
-            wMs += a.powerW * dt
-            tempMs += a.temperatureC * dt
+            maMs += 0.5 * (a.currentMa + b.currentMa) * dt
+            tempMs += 0.5 * (a.temperatureC + b.temperatureC) * dt
             if (a.temperatureC >= 40.0) above40 += dt
             if (a.levelPct >= 100) atFull += dt
             if (a.status == STATUS_NOT_CHARGING) paused += dt
@@ -90,19 +101,26 @@ object ChargingAnalyzer {
         }
         if (totalMs == 0L) return null
 
-        val counterDelta = if (first.chargeCounterUah != null && last.chargeCounterUah != null) {
-            (last.chargeCounterUah - first.chargeCounterUah) / 1000.0
-        } else null
-        val fromCounter = counterDelta != null && counterDelta > 0
-        val mah = if (fromCounter) counterDelta!! else max(mahIntegral, 0.0)
+        val counterDeltaEquiv = integration.counterDeltaEquivMah
+        val fromCounter = counterDeltaEquiv != null && counterDeltaEquiv > 0
+        val mah = if (fromCounter) counterDeltaEquiv else max(integration.mahEquiv, 0.0)
 
         val gained = last.levelPct - first.levelPct
         val hours = (last.timestamp - first.timestamp) / 3_600_000.0
-        val capacity = if (gained >= 15 && mah > 0) (mah * 100 / gained).toInt() else null
+        // Prefer OLS linear regression on charge counter (far lower rounding error than 2-point delta)
+        val ols = BatteryMath.olsCapacity(samples, capacityMultiplier = capMult, minDeltaSoc = 15)
+        val capacity = when {
+            ols != null && ols.rSquared >= 0.7 -> ols.fullCapacityMah.toInt()
+            gained >= 15 && mah > 0 -> (mah * 100 / gained).toInt()
+            else -> null
+        }
 
         val timeTo80 = if (first.levelPct < 80) {
             samples.firstOrNull { it.levelPct >= 80 }?.let { it.timestamp - first.timestamp }
         } else null
+
+        val avgCurrentEquiv = (maMs / totalMs * iMult).toInt()
+        val peakCurrentEquiv = (samples.maxOf { it.currentMa } * iMult).toInt()
 
         return ChargeSummary(
             durationMs = last.timestamp - first.timestamp,
@@ -112,10 +130,10 @@ object ChargingAnalyzer {
             mahAdded = mah,
             mahFromCounter = fromCounter,
             estimatedCapacityMah = capacity,
-            avgCurrentMa = (maMs / totalMs).toInt(),
-            peakCurrentMa = samples.maxOf { it.currentMa },
-            avgPowerW = wMs / totalMs,
-            peakPowerW = samples.maxOf { it.powerW },
+            avgCurrentMa = avgCurrentEquiv,
+            peakCurrentMa = peakCurrentEquiv,
+            avgPowerW = integration.avgPowerW,
+            peakPowerW = integration.peakPowerW,
             maxTempC = samples.maxOf { it.temperatureC },
             avgTempC = tempMs / totalMs,
             minutesAbove40C = above40 / 60_000.0,
@@ -123,10 +141,13 @@ object ChargingAnalyzer {
             minutesPaused = paused / 60_000.0,
             throttledMinutes = throttled / 60_000.0,
             screenOnFraction = onMs.toDouble() / totalMs,
-            avgMaScreenOn = if (onMs >= 60_000) (onMaMs / onMs).toInt() else null,
-            avgMaScreenOff = if (offMs >= 60_000) (offMaMs / offMs).toInt() else null,
+            avgMaScreenOn = if (onMs >= 60_000) (onMaMs / onMs * iMult).toInt() else null,
+            avgMaScreenOff = if (offMs >= 60_000) (offMaMs / offMs * iMult).toInt() else null,
             timeTo80Ms = timeTo80,
-            etaFullMs = etaToFull(samples, capacity ?: capacityHintMah),
+            etaFullMs = etaToFull(samples, capacity ?: capacityHintMah, iMult),
+            energyWh = integration.energyWh,
+            rSquared = ols?.rSquared,
+            currentToCounterRatio = integration.currentToCounterRatio,
         )
     }
 
@@ -134,7 +155,7 @@ object ChargingAnalyzer {
      * Najpierw z tempa zmiany poziomu w ostatnich 10 min, a gdy poziom stoi, z prądu.
      * Powyżej 80% prąd maleje, więc wynik z prądu to dolna granica.
      */
-    fun etaToFull(samples: List<ChargeSample>, capacityMah: Int): Long? {
+    fun etaToFull(samples: List<ChargeSample>, capacityMah: Int, currentMultiplier: Double = 1.0): Long? {
         val last = samples.lastOrNull() ?: return null
         if (last.levelPct >= 100 || last.status != STATUS_CHARGING) return null
         val windowStart = samples.lastOrNull { last.timestamp - it.timestamp >= 10 * 60_000 }
@@ -143,10 +164,9 @@ object ChargingAnalyzer {
             val h = (last.timestamp - windowStart.timestamp) / 3_600_000.0
             if (gained >= 2 && h > 0) return ((100 - last.levelPct) / (gained / h) * 3_600_000).toLong()
         }
-        val recentMa = samples.takeLast(6).map { it.currentMa }.average()
-        if (recentMa < 50) return null
-        val remainingMah = capacityMah * (100 - last.levelPct) / 100.0
-        return (remainingMah / recentMa * 3_600_000).toLong()
+        val recentEquivMa = samples.takeLast(6).map { it.currentMa }.average() * currentMultiplier
+        if (recentEquivMa < 50) return null
+        return BatteryMath.chargeEtaMs(last.levelPct, 100, recentEquivMa, capacityMah)
     }
 
     fun notes(s: ChargeSummary, maxChargerW: Double?, designCapacityMah: Int?, wired: Boolean): List<ChargeNote> = buildList {

@@ -37,6 +37,8 @@ data class LiveBattery(
     val plugged: String?,
     val chargeCounterUah: Long?,
     val screenOn: Boolean,
+    /** Exact unmodified integer from BATTERY_PROPERTY_CURRENT_NOW. */
+    val rawCurrentNow: Int = 0,
 ) {
     val powerMw: Double get() = dischargeMa * voltageMv / 1000.0
 }
@@ -47,6 +49,8 @@ data class PermissionStatus(
     val writeSecureSettings: Boolean,
     val writeSettings: Boolean,
     val usageStats: Boolean,
+    val usageOpAllowed: Boolean = usageStats,
+    val usagePermGranted: Boolean = usageStats,
 ) {
     val allAdbGranted get() = dump && batteryStats && writeSecureSettings && usageStats
 
@@ -99,16 +103,18 @@ class DeviceReader(private val context: Context) {
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
         val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         val counter = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER).takeIf { it > 0 }
+        val rawCurrent = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
         return LiveBattery(
             timestamp = System.currentTimeMillis(),
             levelPct = level,
-            dischargeMa = normalizeCurrent(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW), plugged == 0, charging),
+            dischargeMa = normalizeCurrent(rawCurrent, plugged == 0, charging),
             voltageMv = sticky?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0,
             temperatureC = (sticky?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0,
             charging = charging,
             plugged = pluggedLabel(plugged),
             chargeCounterUah = counter,
             screenOn = pm.isInteractive,
+            rawCurrentNow = rawCurrent,
         )
     }
 
@@ -241,18 +247,66 @@ class DeviceReader(private val context: Context) {
     fun permissions(): PermissionStatus {
         fun granted(p: String) = context.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
         val appOps = context.getSystemService(AppOpsManager::class.java)
-        val usage = appOps.unsafeCheckOpNoThrow(
-            AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName,
-        ) == AppOpsManager.MODE_ALLOWED
-        // Do zrzutu batterystats potrzebne jest i uprawnienie, i appop
-        val usageGranted = usage && granted(Manifest.permission.PACKAGE_USAGE_STATS)
+        val opMode = try {
+            @Suppress("DEPRECATION")
+            if (Build.VERSION.SDK_INT >= 36) {
+                appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+            } else {
+                appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+            }
+        } catch (_: Exception) {
+            AppOpsManager.MODE_IGNORED
+        }
+        val permGranted = granted(Manifest.permission.PACKAGE_USAGE_STATS)
+        // OriginOS 7 / vivo / iQOO may return MODE_DEFAULT or deny pm grant while still allowing queryEvents via AppOp.
+        val opAllowed = opMode == AppOpsManager.MODE_ALLOWED || (opMode == AppOpsManager.MODE_DEFAULT && permGranted)
+        val probeWorks = if (opAllowed || permGranted) {
+            try {
+                val usm = context.getSystemService(android.app.usage.UsageStatsManager::class.java)
+                val now = System.currentTimeMillis()
+                usm?.queryEvents(now - 60_000L, now) != null
+            } catch (_: Exception) {
+                false
+            }
+        } else false
+        val usageWorking = opAllowed || permGranted || probeWorks
         return PermissionStatus(
             dump = granted(Manifest.permission.DUMP),
             batteryStats = granted(Manifest.permission.BATTERY_STATS),
             writeSecureSettings = granted(Manifest.permission.WRITE_SECURE_SETTINGS),
             writeSettings = Settings.System.canWrite(context),
-            usageStats = usageGranted,
+            usageStats = usageWorking,
+            usageOpAllowed = opAllowed || probeWorks,
+            usagePermGranted = permGranted,
         )
+    }
+
+    fun isIgnoringBatteryOptimizations(): Boolean = try {
+        pm.isIgnoringBatteryOptimizations(context.packageName)
+    } catch (_: Exception) {
+        false
+    }
+
+    fun currentConventionSummary(): String {
+        val c = CurrentConventionStore.cached
+        val unit = when (c?.microAmps) {
+            true -> "µA"
+            false -> "mA"
+            null -> "auto"
+        }
+        val sign = when {
+            c?.signed == true && c.dischargeSign == -1 -> "signed (−discharge)"
+            c?.signed == true && c.dischargeSign == 1 -> "signed (+discharge)"
+            c?.dischargeSign == -1 -> "−discharge"
+            c?.dischargeSign == 1 -> "+discharge"
+            else -> "learning"
+        }
+        return "$unit · $sign"
+    }
+
+    fun resetCurrentConvention() {
+        CurrentConventionStore.cached = null
+        context.getSharedPreferences("current_convention", Context.MODE_PRIVATE).edit().clear().apply()
     }
 }
 
