@@ -86,16 +86,32 @@ class ActionExecutor(private val context: Context) {
             openAppBattery(pkg)
             return str(R.string.msg_restrict_no_shizuku)
         }
-        val oldBucket = ShizukuShell.run("am get-standby-bucket $pkg").output.trim().toIntOrNull() ?: 10
+        val p = AppControlCodec.quote(pkg)
+        val oldBucket = ShizukuShell.run("am get-standby-bucket $p").output.trim().toIntOrNull() ?: 10
         val oldOp = Regex("""RUN_ANY_IN_BACKGROUND: (\w+)""")
-            .find(ShizukuShell.run("cmd appops get $pkg RUN_ANY_IN_BACKGROUND").output)?.groupValues?.get(1) ?: "allow"
-        val r = ShizukuShell.run(
-            "cmd appops set $pkg RUN_ANY_IN_BACKGROUND ignore && am set-standby-bucket $pkg restricted",
-        )
-        if (!r.ok) return error(r.output)
+            .find(ShizukuShell.run("cmd appops get $p RUN_ANY_IN_BACKGROUND").output)?.groupValues?.get(1) ?: "allow"
+        val oldWl = Regex("""WAKE_LOCK: (\w+)""")
+            .find(ShizukuShell.run("cmd appops get $p WAKE_LOCK").output)?.groupValues?.get(1) ?: "allow"
+        val cmd = "cmd appops set $p RUN_ANY_IN_BACKGROUND ignore; " +
+            "cmd appops set --user 0 $p RUN_ANY_IN_BACKGROUND ignore; " +
+            "cmd appops set $p RUN_IN_BACKGROUND ignore; " +
+            "cmd appops set $p WAKE_LOCK ignore; " +
+            "cmd appops set --user 0 $p WAKE_LOCK ignore; " +
+            "am set-standby-bucket $p restricted; " +
+            "dumpsys deviceidle whitelist -$p; " +
+            "am force-stop $p"
+        val r = ShizukuShell.run(cmd)
+        if (!r.ok && r.output.isNotBlank()) return error(r.output)
+        pl.foxsoftware.batterywatch.data.DozePrefs(context).setEnforcedRestrictedPackage(pkg, true)
+        pl.foxsoftware.batterywatch.doze.EnforceDozeService.sync(context)
         log(
             str(R.string.log_restricted, pkg), "shell", pkg,
-            "cmd appops set $pkg RUN_ANY_IN_BACKGROUND $oldOp && am set-standby-bucket $pkg $oldBucket",
+            "cmd appops set $p RUN_ANY_IN_BACKGROUND $oldOp; " +
+                "cmd appops set --user 0 $p RUN_ANY_IN_BACKGROUND $oldOp; " +
+                "cmd appops set $p RUN_IN_BACKGROUND $oldOp; " +
+                "cmd appops set $p WAKE_LOCK $oldWl; " +
+                "cmd appops set --user 0 $p WAKE_LOCK $oldWl; " +
+                "am set-standby-bucket $p $oldBucket",
         )
         return str(R.string.msg_restricted, pkg)
     }
@@ -105,7 +121,7 @@ class ActionExecutor(private val context: Context) {
             openAppBattery(pkg)
             return str(R.string.msg_force_stop_no_shizuku)
         }
-        val r = ShizukuShell.run("am force-stop $pkg")
+        val r = ShizukuShell.run("am force-stop ${AppControlCodec.quote(pkg)}")
         return if (r.ok) str(R.string.msg_stopped, pkg) else error(r.output)
     }
 
@@ -121,7 +137,10 @@ class ActionExecutor(private val context: Context) {
                 "shell" -> {
                     if (!ShizukuShell.hasPermission()) return str(R.string.msg_undo_needs_shizuku)
                     val r = ShizukuShell.run(a.undoValue)
-                    if (r.ok) str(R.string.msg_undone, a.description) else return error(r.output)
+                    if (r.ok || r.output.isBlank()) {
+                        pl.foxsoftware.batterywatch.data.DozePrefs(context).setEnforcedRestrictedPackage(a.key, false)
+                        str(R.string.msg_undone, a.description)
+                    } else return error(r.output)
                 }
                 else -> return str(R.string.msg_unknown_action)
             }

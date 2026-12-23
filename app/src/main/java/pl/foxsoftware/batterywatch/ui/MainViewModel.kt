@@ -1128,6 +1128,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _autoClosePackages = MutableStateFlow(dozePrefs.autoClosePackages)
     val autoClosePackages: StateFlow<Set<String>> = _autoClosePackages.asStateFlow()
 
+    private val _enforceRestrictedOnScreenOff = MutableStateFlow(dozePrefs.enforceRestrictedOnScreenOff)
+    val enforceRestrictedOnScreenOff: StateFlow<Boolean> = _enforceRestrictedOnScreenOff.asStateFlow()
+
     private val _dozeSessions = MutableStateFlow<List<DozeSessionRecord>>(emptyList())
     val dozeSessions: StateFlow<List<DozeSessionRecord>> = _dozeSessions.asStateFlow()
 
@@ -1246,6 +1249,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val msg = if (on) "Added $pkg to Auto-Close" else "Removed $pkg from Auto-Close"
         _appControlMessage.value = msg
         _message.value = msg
+    }
+
+    fun setEnforceRestrictedOnScreenOff(on: Boolean) {
+        dozePrefs.enforceRestrictedOnScreenOff = on
+        _enforceRestrictedOnScreenOff.value = on
+        EnforceDozeService.sync(getApplication())
+        _message.value = if (on) {
+            "Manually restricted apps will be blocked & stopped on screen off"
+        } else {
+            "Screen-off blocking of restricted apps disabled"
+        }
     }
 
     fun requestTab(index: Int) {

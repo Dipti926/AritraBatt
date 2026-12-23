@@ -97,4 +97,25 @@ class DozeParserTest {
         """.trimIndent()
         assertEquals("org.mozilla.firefox", DozeParser.parseResumedPackage(activitiesColon))
     }
+
+    @Test
+    fun parseDeviceIdle_supportsDeepStateKey() {
+        val snap = DozeParser.parseDeviceIdle("mDeepState=IDLE mLightState=OVERRIDE\nmForceIdle=true")
+        assertTrue(snap.isDeepDoze)
+        assertEquals("IDLE", snap.deepState)
+    }
+
+    @Test
+    fun buildsBatchForceStopAndEnforceCommandsSafely() {
+        val stopCmd = DozeParser.buildBatchForceStopCommand(listOf("com.example.a", "com.example.b", "com.example.a"))
+        assertTrue(stopCmd.contains("am force-stop 'com.example.a'"))
+        assertTrue(stopCmd.contains("am force-stop 'com.example.b'"))
+        assertEquals(1, Regex("com\\.example\\.a").findAll(stopCmd).count())
+
+        val enforceCmd = DozeParser.buildBatchEnforceCommand(listOf("com.example.c"), blockWakeLock = true)
+        assertTrue(enforceCmd.contains("am set-standby-bucket 'com.example.c' restricted"))
+        assertTrue(enforceCmd.contains("dumpsys deviceidle whitelist -'com.example.c'"))
+        assertTrue(enforceCmd.contains("cmd appops set 'com.example.c' WAKE_LOCK ignore"))
+        assertTrue(enforceCmd.contains("am force-stop 'com.example.c'"))
+    }
 }

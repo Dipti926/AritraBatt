@@ -40,7 +40,7 @@ data class ActiveWakelockSummary(
 object DozeParser {
 
     fun parseDeviceIdle(output: String): DeviceIdleSnapshot {
-        val deep = Regex("""mState=([A-Z_]+)""").find(output)?.groupValues?.get(1) ?: "UNKNOWN"
+        val deep = Regex("""m(?:Deep)?State=([A-Z_]+)""").find(output)?.groupValues?.get(1) ?: "UNKNOWN"
         val light = Regex("""mLightState=([A-Z_]+)""").find(output)?.groupValues?.get(1) ?: "UNKNOWN"
         val forced = Regex("""mForceIdle=(true|false)""").find(output)?.groupValues?.get(1)?.toBooleanStrictOrNull() ?: false
         val motion = Regex("""mMotionEnabled=(true|false)""").find(output)?.groupValues?.get(1)?.toBooleanStrictOrNull()
@@ -119,6 +119,28 @@ object DozeParser {
         val r = Regex("""(?:topResumedActivity|mResumedActivity|ResumedActivity)[:=].*?\s([a-zA-Z0-9._]+)/""")
         return r.find(activitiesDump)?.groupValues?.get(1)
     }
+
+    /** Builds a batched shell command to force-stop multiple packages in one shell invocation. */
+    fun buildBatchForceStopCommand(packages: Collection<String>): String =
+        packages.distinct().joinToString("; ") { "am force-stop ${AppControlCodec.quote(it)}" }
+
+    /**
+     * Builds a batched shell command to strictly enforce restrictions on packages:
+     * restricted standby bucket, remove Doze whitelist exemption, block WAKE_LOCK, and force-stop.
+     */
+    fun buildBatchEnforceCommand(packages: Collection<String>, blockWakeLock: Boolean = true): String =
+        packages.distinct().joinToString("; ") { pkg ->
+            val p = AppControlCodec.quote(pkg)
+            buildString {
+                append("am set-standby-bucket $p restricted; ")
+                append("dumpsys deviceidle whitelist -${AppControlCodec.quote(pkg)}; ")
+                if (blockWakeLock) {
+                    append("cmd appops set $p WAKE_LOCK ignore; ")
+                    append("cmd appops set --user 0 $p WAKE_LOCK ignore; ")
+                }
+                append("am force-stop $p")
+            }
+        }
 }
 
 /**
@@ -163,21 +185,46 @@ object DozeController {
         }
     }
 
+    suspend fun queryManuallyRestrictedPackages(userId: Int = 0): Set<String> = withContext(Dispatchers.IO) {
+        if (!ShizukuShell.hasPermission()) return@withContext emptySet()
+        try {
+            val out = ShizukuShell.capture("dumpsys appops --op RUN_ANY_IN_BACKGROUND").stdout
+            pl.foxsoftware.batterywatch.data.RestrictedAppsParser.parse(out, userId)
+        } catch (_: Throwable) {
+            emptySet()
+        }
+    }
+
     /**
      * Forces the device into Deep Doze mode (`mState=IDLE`) following EnforceDoze's strategy:
-     * 1. Optionally disable motion sensing (`dumpsys deviceidle disable motion`)
-     * 2. Run `dumpsys deviceidle force-idle deep` (fallback to `dumpsys deviceidle force-idle`)
+     * 1. Ensure Deep Doze is enabled (`dumpsys deviceidle enable deep`)
+     * 2. Optionally disable motion sensing (`dumpsys deviceidle disable motion`)
+     * 3. Run `dumpsys deviceidle force-idle deep` (fallback to `dumpsys deviceidle force-idle`)
+     * 4. If not yet `IDLE`, step/retry once after a short settle delay.
      */
     suspend fun forceDeepDoze(disableMotion: Boolean): DeviceIdleSnapshot = withContext(Dispatchers.IO) {
         if (!ShizukuShell.hasPermission()) return@withContext DeviceIdleSnapshot()
-        if (disableMotion) {
-            runCatching { ShizukuShell.run("dumpsys deviceidle disable motion") }
+        val setup = buildString {
+            append("dumpsys deviceidle enable deep; ")
+            if (disableMotion) append("dumpsys deviceidle disable motion; ")
+            append("dumpsys deviceidle force-idle deep")
         }
-        val res = runCatching { ShizukuShell.run("dumpsys deviceidle force-idle deep") }.getOrNull()
+        val res = runCatching { ShizukuShell.run(setup) }.getOrNull()
         if (res == null || !res.ok || res.output.contains("Unknown", ignoreCase = true)) {
             runCatching { ShizukuShell.run("dumpsys deviceidle force-idle") }
         }
-        queryState()
+        var snap = queryState()
+        if (!snap.isDeepDoze) {
+            // Some Android 13-16 / OEM builds (e.g. OriginOS) need a brief settle + step/retry after screen-off
+            kotlinx.coroutines.delay(700L)
+            runCatching {
+                ShizukuShell.run(
+                    "dumpsys deviceidle step deep; dumpsys deviceidle step deep; dumpsys deviceidle force-idle deep",
+                )
+            }
+            snap = queryState()
+        }
+        snap
     }
 
     /**
@@ -185,16 +232,44 @@ object DozeController {
      */
     suspend fun exitForcedDoze(reenableMotion: Boolean): DeviceIdleSnapshot = withContext(Dispatchers.IO) {
         if (!ShizukuShell.hasPermission()) return@withContext DeviceIdleSnapshot()
-        runCatching { ShizukuShell.run("dumpsys deviceidle unforce") }
-        if (reenableMotion) {
-            runCatching { ShizukuShell.run("dumpsys deviceidle enable motion") }
+        val cmd = buildString {
+            append("dumpsys deviceidle unforce; ")
+            if (reenableMotion) append("dumpsys deviceidle enable motion; ")
+            append("dumpsys deviceidle step")
         }
-        runCatching { ShizukuShell.run("dumpsys deviceidle step") }
+        runCatching { ShizukuShell.run(cmd) }
         queryState()
     }
 
     suspend fun forceStopPackage(pkg: String): Boolean = withContext(Dispatchers.IO) {
         if (!ShizukuShell.hasPermission()) return@withContext false
         runCatching { ShizukuShell.run("am force-stop ${AppControlCodec.quote(pkg)}").ok }.getOrDefault(false)
+    }
+
+    suspend fun forceStopPackagesBatch(packages: Collection<String>): Int = withContext(Dispatchers.IO) {
+        if (!ShizukuShell.hasPermission() || packages.isEmpty()) return@withContext 0
+        var count = 0
+        for (chunk in packages.distinct().chunked(25)) {
+            val cmd = DozeParser.buildBatchForceStopCommand(chunk)
+            if (runCatching { ShizukuShell.run(cmd).ok }.getOrDefault(false)) {
+                count += chunk.size
+            }
+        }
+        count
+    }
+
+    suspend fun enforceRestrictedPackagesBatch(
+        packages: Collection<String>,
+        blockWakeLock: Boolean = true,
+    ): Int = withContext(Dispatchers.IO) {
+        if (!ShizukuShell.hasPermission() || packages.isEmpty()) return@withContext 0
+        var count = 0
+        for (chunk in packages.distinct().chunked(12)) {
+            val cmd = DozeParser.buildBatchEnforceCommand(chunk, blockWakeLock)
+            if (runCatching { ShizukuShell.run(cmd).ok }.getOrDefault(false)) {
+                count += chunk.size
+            }
+        }
+        count
     }
 }

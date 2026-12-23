@@ -162,14 +162,41 @@ class EnforceDozeService : Service() {
         db.logEvent("SCREEN_OFF", "PENDING", "Screen off at ${live.levelPct}%")
 
         screenOffJob = scope.launch {
-            // Auto-close selected apps immediately on screen off when enabled
-            if (prefs.autoCloseEnabled && ShizukuShell.hasPermission()) {
-                val pkgs = prefs.autoClosePackages
-                for (pkg in pkgs) {
-                    if (!AppControlCodec.isProtected(pkg, packageName)) {
-                        if (DozeController.forceStopPackage(pkg)) {
-                            db.logEvent("AUTO_CLOSE", "SCREEN_OFF", "Stopped $pkg on screen off")
-                        }
+            val pm = getSystemService(PowerManager::class.java)
+            if (ShizukuShell.hasPermission()) {
+                val userId = android.os.Process.myUid() / 100_000
+                val restrictedTargets = if (prefs.enforceRestrictedOnScreenOff) {
+                    (prefs.enforcedRestrictedPackages + DozeController.queryManuallyRestrictedPackages(userId))
+                        .filterNot { AppControlCodec.isProtected(it, packageName) }
+                } else {
+                    emptyList()
+                }
+                val autoCloseTargets = if (prefs.autoCloseEnabled) {
+                    prefs.autoClosePackages
+                        .filterNot { AppControlCodec.isProtected(it, packageName) }
+                        .filterNot { it in restrictedTargets }
+                } else {
+                    emptyList()
+                }
+
+                if (restrictedTargets.isNotEmpty()) {
+                    val enforced = DozeController.enforceRestrictedPackagesBatch(restrictedTargets, blockWakeLock = true)
+                    if (enforced > 0) {
+                        db.logEvent(
+                            "AUTO_CLOSE",
+                            "RESTRICTED",
+                            "Blocked & stopped $enforced restricted app(s) on screen off",
+                        )
+                    }
+                }
+                if (autoCloseTargets.isNotEmpty()) {
+                    val stopped = DozeController.forceStopPackagesBatch(autoCloseTargets)
+                    if (stopped > 0) {
+                        db.logEvent(
+                            "AUTO_CLOSE",
+                            "SCREEN_OFF",
+                            "Force-stopped $stopped Auto-Close app(s) on screen off",
+                        )
                     }
                 }
             }
@@ -180,8 +207,10 @@ class EnforceDozeService : Service() {
                 return@launch
             }
 
-            val delayMs = prefs.delaySeconds * 1000L
-            if (delayMs > 0) delay(delayMs)
+            // Brief settle when immediate (0s) so DeviceIdleController finishes processing SCREEN_OFF
+            val delayMs = if (prefs.delaySeconds > 0) prefs.delaySeconds * 1000L else 600L
+            delay(delayMs)
+            if (!isActive || pm?.isInteractive == true) return@launch
 
             // Snapshot any apps/wakelocks currently refusing to sleep before forcing Deep Doze
             val preLocks = DozeController.queryActiveWakelocks()
@@ -210,22 +239,35 @@ class EnforceDozeService : Service() {
                 "mState=${after.deepState}, mLight=${after.lightState}, motion=${after.motionEnabled ?: false}",
             )
 
-            // Periodic low-frequency check while screen off to see if wakelocks broke Deep Doze
-            delay(5 * 60_000L)
-            if (isActive && sessionStartTs > 0L) {
+            // Guard loop: deferred by Doze with zero wakelock; if a maintenance window or wakelock
+            // breaks Deep Doze while screen is still off, re-stop restricted apps & re-force Deep Doze.
+            while (isActive && sessionStartTs > 0L && !pm.isInteractive) {
+                delay(5 * 60_000L)
+                if (!isActive || sessionStartTs <= 0L || pm.isInteractive) break
                 val mid = DozeController.queryState()
                 _currentState.value = mid
                 if (mid.isDeepDoze) {
                     db.logEvent("ENTER_DEEP", mid.deepState, "Confirmed Deep Doze")
-                } else if (mid.isLightDoze) {
-                    db.logEvent("ENTER_LIGHT", mid.lightState, "Only Light Doze reached")
                 } else {
                     val locks = DozeController.queryActiveWakelocks()
                     locks.take(5).forEach { wl ->
                         sessionBreakerWakelocks += "${wl.tag} (${wl.durationText})"
                         wl.uid?.let { uid -> sessionResistingApps += names.packageOf(uid) ?: "UID $uid" }
                     }
-                    db.logEvent("MAINTENANCE", mid.deepState, "Not in Deep Doze (mState=${mid.deepState})")
+                    val reStop = buildSet {
+                        if (prefs.autoCloseEnabled) addAll(prefs.autoClosePackages)
+                        if (prefs.enforceRestrictedOnScreenOff) addAll(prefs.enforcedRestrictedPackages)
+                    }.filterNot { AppControlCodec.isProtected(it, packageName) }
+                    if (reStop.isNotEmpty()) {
+                        DozeController.forceStopPackagesBatch(reStop)
+                    }
+                    val reForced = DozeController.forceDeepDoze(prefs.disableMotion)
+                    _currentState.value = reForced
+                    db.logEvent(
+                        "MAINTENANCE",
+                        reForced.deepState,
+                        "Re-enforced Deep Doze (was ${mid.deepState}, now ${reForced.deepState})",
+                    )
                 }
             }
         }
@@ -298,7 +340,9 @@ class EnforceDozeService : Service() {
             }
             sessionStartTs = 0L
 
-            if (forcedActive) {
+            val shouldUnforce = forcedActive ||
+                (prefs.enabled && ShizukuShell.hasPermission() && DozeController.queryState().forceIdle)
+            if (shouldUnforce) {
                 val restored = DozeController.exitForcedDoze(prefs.disableMotion)
                 forcedActive = false
                 _currentState.value = restored
@@ -310,11 +354,14 @@ class EnforceDozeService : Service() {
 
     /** Monitors foreground transitions & recents removals to auto-close selected apps via Shizuku. */
     private fun startAutoCloseLoop() {
-        if (!prefs.autoCloseEnabled || autoCloseJob?.isActive == true) return
+        if (!prefs.autoCloseEnabled || prefs.autoClosePackages.isEmpty() || autoCloseJob?.isActive == true) return
         autoCloseJob = scope.launch {
             while (isActive && prefs.autoCloseEnabled) {
+                val pm = getSystemService(PowerManager::class.java)
+                if (pm?.isInteractive == false) break
                 val targets = prefs.autoClosePackages
-                if (targets.isNotEmpty() && ShizukuShell.hasPermission()) {
+                if (targets.isEmpty()) break
+                if (ShizukuShell.hasPermission()) {
                     val now = System.currentTimeMillis()
                     val fg = DozeController.queryForegroundPackage()
                     val recents = DozeController.queryRecentsPackages()
@@ -325,12 +372,14 @@ class EnforceDozeService : Service() {
 
                     // 1. Removed from Recents menu
                     val removedFromRecents = previousRecents.intersect(targets) - recents
-                    for (pkg in removedFromRecents) {
-                        if (pkg != fg && !AppControlCodec.isProtected(pkg, packageName)) {
-                            if (DozeController.forceStopPackage(pkg)) {
-                                db.logEvent("AUTO_CLOSE", "RECENTS", "Force-stopped $pkg (removed from Recents)")
-                                lastForegroundSeen.remove(pkg)
-                            }
+                    val toStopFromRecents = removedFromRecents.filter { pkg ->
+                        pkg != fg && !AppControlCodec.isProtected(pkg, packageName)
+                    }
+                    if (toStopFromRecents.isNotEmpty()) {
+                        DozeController.forceStopPackagesBatch(toStopFromRecents)
+                        toStopFromRecents.forEach { pkg ->
+                            db.logEvent("AUTO_CLOSE", "RECENTS", "Force-stopped $pkg (removed from Recents)")
+                            lastForegroundSeen.remove(pkg)
                         }
                     }
                     previousRecents = recents
@@ -338,19 +387,20 @@ class EnforceDozeService : Service() {
                     // 2. Left foreground past grace delay (when delay > 0)
                     val graceMs = prefs.autoCloseDelaySeconds * 1000L
                     if (graceMs > 0 && fg != null) {
-                        for (pkg in targets) {
-                            if (pkg == fg || AppControlCodec.isProtected(pkg, packageName)) continue
-                            val lastSeen = lastForegroundSeen[pkg] ?: continue
-                            if (now - lastSeen >= graceMs) {
-                                if (DozeController.forceStopPackage(pkg)) {
-                                    db.logEvent("AUTO_CLOSE", "LEFT_APP", "Force-stopped $pkg (${prefs.autoCloseDelaySeconds}s after leaving)")
-                                }
+                        val expired = targets.filter { pkg ->
+                            pkg != fg && !AppControlCodec.isProtected(pkg, packageName) &&
+                                (lastForegroundSeen[pkg]?.let { now - it >= graceMs } == true)
+                        }
+                        if (expired.isNotEmpty()) {
+                            DozeController.forceStopPackagesBatch(expired)
+                            expired.forEach { pkg ->
+                                db.logEvent("AUTO_CLOSE", "LEFT_APP", "Force-stopped $pkg (${prefs.autoCloseDelaySeconds}s after leaving)")
                                 lastForegroundSeen.remove(pkg)
                             }
                         }
                     }
                 }
-                delay(3_000L)
+                delay(5_000L)
             }
         }
     }
@@ -402,7 +452,9 @@ class EnforceDozeService : Service() {
 
         fun sync(context: Context) {
             val p = DozePrefs(context)
-            val needed = p.enabled || p.autoCloseEnabled
+            val needed = p.enabled ||
+                p.autoCloseEnabled ||
+                (p.enforceRestrictedOnScreenOff && p.enforcedRestrictedPackages.isNotEmpty())
             if (needed) {
                 start(context)
             } else if (_running.value) {

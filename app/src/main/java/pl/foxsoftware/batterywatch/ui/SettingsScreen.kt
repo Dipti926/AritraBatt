@@ -283,6 +283,7 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
         val dozeDelay by vm.dozeDelaySeconds.collectAsState()
         val dozeDisableMotion by vm.dozeDisableMotion.collectAsState()
         val dozeAllowCharging by vm.dozeAllowCharging.collectAsState()
+        val enforceRestrictedOff by vm.enforceRestrictedOnScreenOff.collectAsState()
         val dozeServiceState by vm.dozeCurrentState.collectAsState()
         val dozeFallbackSnap by vm.dozeLiveSnapshot.collectAsState()
         val activeDozeSnap = if (dozeServiceState.deepState != "UNKNOWN") dozeServiceState else dozeFallbackSnap
@@ -356,6 +357,13 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                     Text("Also force Deep Doze when the screen is off on a charger.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = dozeAllowCharging, onCheckedChange = vm::setDozeAllowCharging)
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Block Restricted Apps on Screen Off", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text("Force-stops manually restricted apps, blocks their wakelocks, and removes Doze exemption on screen off.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = enforceRestrictedOff, onCheckedChange = vm::setEnforceRestrictedOnScreenOff)
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

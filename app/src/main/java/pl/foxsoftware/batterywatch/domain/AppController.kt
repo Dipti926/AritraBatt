@@ -294,13 +294,23 @@ class AppController(private val context: Context) {
             return "${state.packageName} is a protected system app"
         }
         saveBackupIfMissing(state)
-        val r = ShizukuShell.run(AppControlCodec.presetCommands(state.packageName, preset))
-        if (preset == QuarantinePreset.STRICT || preset == QuarantinePreset.FREEZE) {
-            val p = AppControlCodec.quote(state.packageName)
-            val uidCmd = if (state.uid >= 10_000) "cmd appops set --uid ${state.uid} WAKE_LOCK ignore; " else ""
-            ShizukuShell.run("${uidCmd}appops set $p WAKE_LOCK ignore")
+        val p = AppControlCodec.quote(state.packageName)
+        val uidCmd = if (state.uid >= 10_000) "--uid ${state.uid}" else ""
+        val extraCmd = buildString {
+            append("cmd appops set --user 0 $p RUN_ANY_IN_BACKGROUND ignore; ")
+            if (uidCmd.isNotEmpty()) append("cmd appops set $uidCmd RUN_ANY_IN_BACKGROUND ignore; ")
+            if (preset == QuarantinePreset.STRICT || preset == QuarantinePreset.FREEZE) {
+                append("cmd appops set --user 0 $p WAKE_LOCK ignore; ")
+                if (uidCmd.isNotEmpty()) append("cmd appops set $uidCmd WAKE_LOCK ignore; ")
+                append("appops set $p WAKE_LOCK ignore; ")
+                append("dumpsys deviceidle whitelist -${AppControlCodec.quote(state.packageName)}; ")
+                append("am force-stop $p")
+            }
         }
-        return if (r.ok) "Applied ${preset.label} preset to ${state.packageName}" else "Failed: ${r.output.take(120)}"
+        val r = ShizukuShell.run(AppControlCodec.presetCommands(state.packageName, preset) + "; " + extraCmd)
+        pl.foxsoftware.batterywatch.data.DozePrefs(context).setEnforcedRestrictedPackage(state.packageName, true)
+        pl.foxsoftware.batterywatch.doze.EnforceDozeService.sync(context)
+        return if (r.ok || r.output.isBlank()) "Applied ${preset.label} preset to ${state.packageName}" else "Failed: ${r.output.take(120)}"
     }
 
     suspend fun setStandbyBucket(state: AppControlState, bucket: Int): String {
@@ -308,6 +318,12 @@ class AppController(private val context: Context) {
         saveBackupIfMissing(state)
         val p = AppControlCodec.quote(state.packageName)
         val r = ShizukuShell.run("am set-standby-bucket $p ${AppControlCodec.bucketArg(bucket)}")
+        if (bucket >= 40) {
+            pl.foxsoftware.batterywatch.data.DozePrefs(context).setEnforcedRestrictedPackage(state.packageName, true)
+            pl.foxsoftware.batterywatch.doze.EnforceDozeService.sync(context)
+        } else if (bucket <= 20 && state.bgAllowed && state.wakeLockAllowed) {
+            pl.foxsoftware.batterywatch.data.DozePrefs(context).setEnforcedRestrictedPackage(state.packageName, false)
+        }
         return if (r.ok) "Standby bucket → ${AppControlCodec.bucketName(bucket)}" else "Failed: ${r.output.take(120)}"
     }
 
@@ -323,8 +339,19 @@ class AppController(private val context: Context) {
             if (state.uid >= 10_000) append("cmd appops set --uid ${state.uid} RUN_ANY_IN_BACKGROUND $mode; ")
             append("cmd appops set $p RUN_IN_BACKGROUND $mode; ")
             append("appops set $p RUN_ANY_IN_BACKGROUND $mode")
+            if (!allow) {
+                append("; am set-standby-bucket $p restricted")
+                append("; dumpsys deviceidle whitelist -${AppControlCodec.quote(state.packageName)}")
+            }
         }
         val r = ShizukuShell.run(cmd)
+        val dozePrefs = pl.foxsoftware.batterywatch.data.DozePrefs(context)
+        if (!allow) {
+            dozePrefs.setEnforcedRestrictedPackage(state.packageName, true)
+            pl.foxsoftware.batterywatch.doze.EnforceDozeService.sync(context)
+        } else if (state.wakeLockAllowed) {
+            dozePrefs.setEnforcedRestrictedPackage(state.packageName, false)
+        }
         return if (r.ok || r.output.isBlank()) {
             "Background execution ${if (allow) "allowed" else "restricted"} ($mode)"
         } else {
@@ -346,6 +373,13 @@ class AppController(private val context: Context) {
             append("appops set $p WAKE_LOCK $mode")
         }
         val r = ShizukuShell.run(cmd)
+        val dozePrefs = pl.foxsoftware.batterywatch.data.DozePrefs(context)
+        if (!allow) {
+            dozePrefs.setEnforcedRestrictedPackage(state.packageName, true)
+            pl.foxsoftware.batterywatch.doze.EnforceDozeService.sync(context)
+        } else if (state.bgAllowed) {
+            dozePrefs.setEnforcedRestrictedPackage(state.packageName, false)
+        }
         return if (r.ok || r.output.isBlank()) {
             "CPU wakelocks ${if (allow) "allowed" else "blocked"} (WAKE_LOCK=$mode)"
         } else {
@@ -382,6 +416,7 @@ class AppController(private val context: Context) {
         val j = JSONObject(raw)
         val oldWl = j.optString("wl", "allow")
         val oldAny = j.optString("runAny", "allow")
+        val p = AppControlCodec.quote(pkg)
         val cmd = AppControlCodec.restoreCommand(
             pkg = pkg,
             oldBucket = j.optInt("bucket", 10),
@@ -389,10 +424,13 @@ class AppController(private val context: Context) {
             oldRunIn = j.optString("runIn", "allow"),
             oldWakeLock = oldWl,
             wasWhitelisted = j.optBoolean("doze", false),
-        ) + if (uid >= 10_000) "; cmd appops set --uid $uid WAKE_LOCK ${AppControlCodec.quote(oldWl)}; cmd appops set --uid $uid RUN_ANY_IN_BACKGROUND ${AppControlCodec.quote(oldAny)}" else ""
+        ) + "; cmd appops set --user 0 $p WAKE_LOCK ${AppControlCodec.quote(oldWl)}; " +
+            "cmd appops set --user 0 $p RUN_ANY_IN_BACKGROUND ${AppControlCodec.quote(oldAny)}" +
+            if (uid >= 10_000) "; cmd appops set --uid $uid WAKE_LOCK ${AppControlCodec.quote(oldWl)}; cmd appops set --uid $uid RUN_ANY_IN_BACKGROUND ${AppControlCodec.quote(oldAny)}" else ""
         val r = ShizukuShell.run(cmd)
-        if (r.ok) {
+        if (r.ok || r.output.isBlank()) {
             backupPrefs.edit().remove(pkg).apply()
+            pl.foxsoftware.batterywatch.data.DozePrefs(context).setEnforcedRestrictedPackage(pkg, false)
             return "Restored pre-quarantine defaults for $pkg"
         }
         return "Restore failed: ${r.output.take(120)}"

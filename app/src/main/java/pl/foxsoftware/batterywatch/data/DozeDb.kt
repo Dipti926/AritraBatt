@@ -193,4 +193,20 @@ class DozePrefs(context: Context) {
         autoClosePackages = next
         return next
     }
+
+    /** Apps explicitly restricted by the user inside AritraBatt (quarantine presets, bg/wakelock off, restrict). */
+    var enforcedRestrictedPackages: Set<String>
+        get() = sp.getStringSet("enforced_restricted_pkgs", emptySet())?.toSet().orEmpty()
+        set(v) = sp.edit().putStringSet("enforced_restricted_pkgs", v.toSet()).apply()
+
+    fun setEnforcedRestrictedPackage(pkg: String, enable: Boolean): Set<String> {
+        val next = if (enable) enforcedRestrictedPackages + pkg else enforcedRestrictedPackages - pkg
+        enforcedRestrictedPackages = next
+        return next
+    }
+
+    /** Automatically stop & re-enforce manually restricted apps (AritraBatt + System Settings) on screen off. */
+    var enforceRestrictedOnScreenOff: Boolean
+        get() = sp.getBoolean("enforce_restricted_screen_off", true)
+        set(v) = sp.edit().putBoolean("enforce_restricted_screen_off", v).apply()
 }
