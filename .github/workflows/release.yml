@@ -65,6 +65,7 @@ jobs:
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: ${{ steps.apk.outputs.file }}
+          
 
       - name: Release
         env:
@@ -81,9 +82,11 @@ jobs:
             if [ ! -s notes.md ]; then
               echo "AritraBatt $VERSION" > notes.md
             fi
-            gh release create "$GITHUB_REF_NAME" \
-              "${{ steps.apk.outputs.file }}" "${{ steps.apk.outputs.file }}.sha256" \
+                       gh release create "$GITHUB_REF_NAME" \
+              "${{ steps.apk.outputs.file }}" \
+              "${{ steps.apk.outputs.file }}.sha256" \
               --title "AritraBatt $VERSION" --notes-file notes.md
+ 
           fi
 
       - name: Sprzątanie klucza
