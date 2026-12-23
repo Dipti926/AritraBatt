@@ -1,6 +1,6 @@
-# BatteryWatch (Strażnik Baterii)
+# AritraBatt
 
-🇬🇧 English · 🇵🇱 [Polski](README.pl.md)
+🇬🇧 English (README.pl.md)
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/FoxSoftware-code/BatteryWatch)](../../releases/latest)
