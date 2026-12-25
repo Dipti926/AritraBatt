@@ -145,4 +145,14 @@ class DozeParserTest {
         assertTrue(snap.tunedConstantsActive)
         assertEquals(true, snap.deepEnabled)
     }
+
+    @Test
+    fun nextWatchdogDelayMs_backsOffExponentiallyAndCapsAt30Minutes() {
+        assertEquals(180_000L, DozeParser.nextWatchdogDelayMs(0))
+        assertEquals(180_000L, DozeParser.nextWatchdogDelayMs(-1))
+        assertEquals(600_000L, DozeParser.nextWatchdogDelayMs(1))
+        assertEquals(1_200_000L, DozeParser.nextWatchdogDelayMs(2))
+        assertEquals(1_800_000L, DozeParser.nextWatchdogDelayMs(3))
+        assertEquals(1_800_000L, DozeParser.nextWatchdogDelayMs(10))
+    }
 }

@@ -14,8 +14,8 @@ android {
         applicationId = "pl.foxsoftware.batterywatch"
         minSdk = 31
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.60"
+        versionCode = 15
+        versionName = "1.61"
     }
 
     // Klucz release w keystore.properties (poza gitem). Bez niego release jest podpisywany kluczem debug.

@@ -338,7 +338,7 @@ class OverlayService : Service() {
         val fields = prefs.fields
         // Znak kierunku przy pierwszej wartości prądu/mocy
         val signOn = OverlayField.entries.firstOrNull { it in fields && (it == OverlayField.CURRENT || it == OverlayField.POWER) }
-        label.text = OverlayField.entries.filter { it in fields }.joinToString(" · ") { f ->
+        val nextText = OverlayField.entries.filter { it in fields }.joinToString(" · ") { f ->
             val s = if (f == signOn) sign else ""
             when (f) {
                 OverlayField.CURRENT -> "$s${abs(b.dischargeMa)} mA"
@@ -348,7 +348,9 @@ class OverlayService : Service() {
                 OverlayField.VOLTAGE -> "%.2f V".format(b.voltageMv / 1000.0)
             }
         }
-        label.setTextColor(if (charging) COLOR_CHARGE else COLOR_DISCHARGE)
+        val nextColor = if (charging) COLOR_CHARGE else COLOR_DISCHARGE
+        if (label.text != nextText) label.text = nextText
+        if (label.currentTextColor != nextColor) label.setTextColor(nextColor)
     }
 
     private fun buildNotification(): Notification {

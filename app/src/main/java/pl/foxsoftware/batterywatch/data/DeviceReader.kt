@@ -97,7 +97,7 @@ class DeviceReader(private val context: Context) {
     private val pm = context.getSystemService(PowerManager::class.java)
 
     fun live(): LiveBattery {
-        val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val sticky = context.registerReceiver(null, BATTERY_FILTER)
         val status = sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val plugged = sticky?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
@@ -119,7 +119,7 @@ class DeviceReader(private val context: Context) {
     }
 
     fun charger(): ChargerInfo {
-        val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val sticky = context.registerReceiver(null, BATTERY_FILTER)
         val plugged = sticky?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
         // Ukryte, ale publicznie dostępne extra: µA i µV
         val maxUa = sticky?.getIntExtra("max_charging_current", 0) ?: 0
@@ -307,6 +307,10 @@ class DeviceReader(private val context: Context) {
     fun resetCurrentConvention() {
         CurrentConventionStore.cached = null
         context.getSharedPreferences("current_convention", Context.MODE_PRIVATE).edit().clear().apply()
+    }
+
+    companion object {
+        private val BATTERY_FILTER = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
     }
 }
 

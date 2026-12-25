@@ -143,10 +143,23 @@ class LiveMonitorService : Service() {
     private lateinit var prefs: LiveNotifPrefs
     private lateinit var appPrefs: BatteryAppPrefs
     private lateinit var reader: DeviceReader
+    private lateinit var nm: NotificationManager
     private var loopJob: Job? = null
     private val recentEquivMa = ArrayDeque<Double>()
     private var cachedIconKey: String? = null
     private var cachedIcon: android.graphics.drawable.Icon? = null
+    private var cachedTopo: pl.foxsoftware.batterywatch.domain.BatteryTopologyResult? = null
+    private var cachedTopoAtMs: Long = 0L
+    private var lastNotifKey: String? = null
+    private val iconTextPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textAlign = android.graphics.Paint.Align.CENTER
+        typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+    }
+    private val iconBarPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+    }
+    private val iconTextBounds = android.graphics.Rect()
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -164,6 +177,7 @@ class LiveMonitorService : Service() {
         prefs = LiveNotifPrefs(this)
         appPrefs = BatteryAppPrefs(this)
         reader = DeviceReader(this)
+        nm = getSystemService(NotificationManager::class.java)
         createChannel(this)
         registerReceiver(
             screenReceiver,
@@ -197,6 +211,8 @@ class LiveMonitorService : Service() {
         }
         _running.value = true
         if (intent?.action == ACTION_REFRESH) {
+            cachedTopo = null
+            lastNotifKey = null
             scope.launch { updateOnce() }
         }
         val pm = getSystemService(PowerManager::class.java)
@@ -221,7 +237,8 @@ class LiveMonitorService : Service() {
 
     private fun updateOnce() {
         val live = reader.live()
-        val topo = BatteryTopologyDetector.detect(
+        val now = System.currentTimeMillis()
+        val topo = cachedTopo?.takeIf { now - cachedTopoAtMs < 5 * 60_000L } ?: BatteryTopologyDetector.detect(
             TopologyInput(
                 manufacturer = Build.MANUFACTURER,
                 model = Build.MODEL,
@@ -234,7 +251,10 @@ class LiveMonitorService : Service() {
                 userMode = appPrefs.topologyMode,
                 userDesignCapacityMah = appPrefs.designCapacityOverrideMah.takeIf { it > 0 },
             ),
-        )
+        ).also {
+            cachedTopo = it
+            cachedTopoAtMs = now
+        }
         val equivSignedMa = -topo.equivalentCurrentMa(live.dischargeMa)
         val absEquivMa = abs(equivSignedMa)
         recentEquivMa.addLast(absEquivMa)
@@ -270,13 +290,17 @@ class LiveMonitorService : Service() {
         val metrics = prefs.metrics
         val title = LiveNotifFormatter.formatTitle(snap, metrics)
         val body = LiveNotifFormatter.formatBody(snap, metrics)
-        getSystemService(NotificationManager::class.java).notify(
+        val notifKey = "$title|$body|${live.levelPct}|$isCharging|${prefs.showPercentIcon}"
+        if (notifKey == lastNotifKey) return
+        lastNotifKey = notifKey
+        nm.notify(
             NOTIF_ID,
             buildNotification(title, body, live.levelPct, isCharging),
         )
     }
 
     /** Generates a crisp white-on-transparent monochrome bitmap showing the live battery % in the status bar. */
+    @Synchronized
     private fun getPercentStatusIcon(levelPct: Int, charging: Boolean): android.graphics.drawable.Icon {
         val clamped = levelPct.coerceIn(0, 100)
         val key = "$clamped:$charging"
@@ -285,23 +309,14 @@ class LiveMonitorService : Service() {
         val size = 96
         val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(bmp)
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
-            textAlign = android.graphics.Paint.Align.CENTER
-            typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
-            textSize = if (clamped >= 100) 58f else 74f
-        }
+        iconTextPaint.textSize = if (clamped >= 100) 58f else 74f
         val text = clamped.toString()
-        val bounds = android.graphics.Rect()
-        paint.getTextBounds(text, 0, text.length, bounds)
-        val cy = (size / 2f) - bounds.exactCenterY() - if (charging) 5f else 0f
-        canvas.drawText(text, size / 2f, cy, paint)
+        iconTextPaint.getTextBounds(text, 0, text.length, iconTextBounds)
+        val cy = (size / 2f) - iconTextBounds.exactCenterY() - if (charging) 5f else 0f
+        canvas.drawText(text, size / 2f, cy, iconTextPaint)
         if (charging) {
             // Subtle bottom bar indicating active charging inside the status bar number icon
-            val barPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.WHITE
-            }
-            canvas.drawRoundRect(16f, size - 14f, size - 16f, size - 5f, 4f, 4f, barPaint)
+            canvas.drawRoundRect(16f, size - 14f, size - 16f, size - 5f, 4f, 4f, iconBarPaint)
         }
         val icon = android.graphics.drawable.Icon.createWithBitmap(bmp)
         cachedIconKey = key

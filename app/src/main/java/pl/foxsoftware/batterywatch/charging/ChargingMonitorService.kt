@@ -31,6 +31,7 @@ import pl.foxsoftware.batterywatch.data.ChargingPrefs
 import pl.foxsoftware.batterywatch.data.DeviceReader
 import pl.foxsoftware.batterywatch.data.Plug
 import pl.foxsoftware.batterywatch.domain.ChargeSample
+import pl.foxsoftware.batterywatch.domain.ChargingAnalyzer
 
 /**
  * Usługa pierwszoplanowa działająca tylko, gdy telefon jest podłączony do zasilania.
@@ -43,6 +44,7 @@ class ChargingMonitorService : Service() {
     private lateinit var db: ChargingDb
     private lateinit var reader: DeviceReader
     private lateinit var prefs: ChargingPrefs
+    private lateinit var nm: NotificationManager
     private var wakeLock: PowerManager.WakeLock? = null
     /** Bieżąca sesja; zmieniana tylko pod blokadą usługi (`synchronized(this)` / [finish]). */
     private var sessionId = -1L
@@ -54,6 +56,7 @@ class ChargingMonitorService : Service() {
 
     private var targetNotified = false
     private var tempNotifiedAt = 0L
+    private var lastNotifKey: String? = null
 
     private val unplugReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -68,6 +71,7 @@ class ChargingMonitorService : Service() {
         db = ChargingDb(this)
         reader = DeviceReader(this)
         prefs = ChargingPrefs(this)
+        nm = getSystemService(NotificationManager::class.java)
         createChannels(this)
         registerReceiver(unplugReceiver, IntentFilter(Intent.ACTION_POWER_DISCONNECTED))
     }
@@ -91,6 +95,7 @@ class ChargingMonitorService : Service() {
                 finished = false
                 loopStarted = false
                 targetNotified = false
+                lastNotifKey = null
             }
             if (loopStarted) {
                 null
@@ -131,6 +136,7 @@ class ChargingMonitorService : Service() {
         var unpluggedReads = 0
         while (scope.isActive) {
             val c = reader.charger()
+            var nextDelayMs = SAMPLE_INTERVAL_MS
             if (!c.connected) {
                 if (++unpluggedReads >= 2) break
             } else {
@@ -146,11 +152,17 @@ class ChargingMonitorService : Service() {
                     chargeCounterUah = live.chargeCounterUah,
                     status = c.status,
                 )
+                val idleFull = sample.levelPct >= 100 && c.status == ChargingAnalyzer.STATUS_FULL
                 // Zapis i powiadomienie pod tą samą blokadą co finish(): po zakończeniu sesji (odłączenie, „Stop”)
                 // nie trafi już żadna próbka do bazy (wcześniej lądowała pod session_id = -1) ani nie wróci
                 // powiadomienie usunięte przez stopForeground.
                 val stored = synchronized(this) {
                     if (sessionId != id) return@synchronized false
+                    if (idleFull) {
+                        wakeLock?.takeIf { it.isHeld }?.release()
+                    } else {
+                        acquireWakeLock()
+                    }
                     db.insert(id, sample)
                     c.maxChargerW?.let { db.updateMaxChargerW(id, it) }
                     _lastSample.value = sample
@@ -160,15 +172,15 @@ class ChargingMonitorService : Service() {
                 }
                 // Sesję zakończył już ktoś inny i on posprząta
                 if (!stored) return
+                if (idleFull) nextDelayMs = FULL_INTERVAL_MS
             }
-            delay(SAMPLE_INTERVAL_MS)
+            delay(nextDelayMs)
         }
         // Tylko gdy to wciąż nasza sesja: nie kończymy sesji pętli uruchomionej po nas
         synchronized(this) { if (sessionId == id) finish(unplugged = true) }
     }
 
     private fun checkAlerts(s: ChargeSample) {
-        val nm = getSystemService(NotificationManager::class.java)
         val target = prefs.targetLevel
         if (target > 0 && s.levelPct >= target && !targetNotified) {
             targetNotified = true
@@ -224,7 +236,10 @@ class ChargingMonitorService : Service() {
 
     private fun updateNotification(s: ChargeSample, plug: String?) {
         val text = "%d%% · %d mA · %.1f W · %.1f °C".format(s.levelPct, s.currentMa, s.powerW, s.temperatureC)
-        getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(text, plug))
+        val key = "$text|$plug"
+        if (key == lastNotifKey) return
+        lastNotifKey = key
+        nm.notify(NOTIF_ID, buildNotification(text, plug))
     }
 
     private fun buildNotification(text: String, plug: String?): Notification {
@@ -275,6 +290,7 @@ class ChargingMonitorService : Service() {
 
     companion object {
         const val SAMPLE_INTERVAL_MS = 10_000L
+        private const val FULL_INTERVAL_MS = 60_000L
         private const val ACTION_STOP = "pl.foxsoftware.batterywatch.STOP_CHARGING_MONITOR"
         private const val CHANNEL_MONITOR = "charging_monitor"
         const val CHANNEL_ALERTS = "charging_alerts"

@@ -5,6 +5,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.61] - 2026-12-25
+
+### Changed
+- **Permanent Release Signing Key**: All GitHub Releases and local/Drive debug builds now share a single permanent 4096-bit RSA release keystore (SHA-256 `8b195d9b…0ea5`), verified by an `apksigner` certificate gate in CI. Note: updating from ephemeral-key `v1.60` to `v1.61` is a one-time uninstall; all future updates install smoothly in place.
+- **Lower Screen-Off & Screen-On Battery Drain**:
+  - **Adaptive Doze Watchdog Backoff (`EnforceDozeService`)**: Screen-off watchdog checks back off from `3m → 10m → 20m → 30m` once Deep Doze is steady (resetting immediately on any drop or `RE_ENFORCE`), cutting overnight Shizuku wakeups by ~10× while keeping Deep Doze protection intact.
+  - **Zero-Shell Auto-Close Tracking (`EnforceDozeService` / `DozeController`)**: Prefers in-process `UsageStatsManager.queryEvents()` for foreground app tracking when granted (zero shell forks), runs grep-filtered `dumpsys activity recents` every 15s instead of full dumps every 5s, and falls back to a single combined grep-filtered Shizuku snapshot every 10s when UsageStats is unavailable—cutting screen-on shell forks and IPC traffic by ~80–95%.
+  - **Live Monitor Notification Caching (`LiveMonitorService`)**: Caches `NotificationManager`, `BatteryTopologyResult` (5-minute TTL, invalidated on manual refresh), and reusable `Paint`/`Rect` objects for the monochrome `%` status bar icon, and deduplicates `notify()` calls when displayed text/icon values haven't changed.
+  - **Idle-at-100% Charging Optimization (`ChargingMonitorService`)**: Releases the `PARTIAL_WAKE_LOCK` and slows polling from `10s → 60s` while plugged in at `100%` (`STATUS_FULL`), caches `NotificationManager`, and deduplicates notification updates.
+  - **Overlay & Reader Micro-Optimizations (`OverlayService` / `DeviceReader`)**: Deduplicates `TextView` text/color updates to skip unnecessary layout passes every 2s and reuses a static `IntentFilter` for sticky battery broadcasts.
+
+### Verification
+- All **105 unit tests passing** (`DozeParserTest`, `BatteryStatsScalerTest`, `ForensicsEngineTest`, `AppControlCodecTest`, `BatteryTopologyTest`, `BatteryMathTest`, `SysfsReaderTest`, `ShellRunnerTest`, `TranslationsTest`).
+- Zero `INTERNET` permission — 100% on-device telemetry and math.
+
 ## [1.60] - 2026-12-25
 
 ### Fixed

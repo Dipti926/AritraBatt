@@ -193,6 +193,17 @@ object DozeParser {
         return r.find(activitiesDump)?.groupValues?.get(1)
     }
 
+    /**
+     * Adaptive backoff for the screen-off Doze watchdog (3m -> 10m -> 20m -> 30m).
+     * Cuts overnight Shizuku wakeups by ~10x while still catching immediate drops quickly.
+     */
+    fun nextWatchdogDelayMs(consecutiveStableDeepChecks: Int): Long = when {
+        consecutiveStableDeepChecks <= 0 -> 3 * 60_000L
+        consecutiveStableDeepChecks == 1 -> 10 * 60_000L
+        consecutiveStableDeepChecks == 2 -> 20 * 60_000L
+        else -> 30 * 60_000L
+    }
+
     /** Builds a batched shell command to force-stop multiple packages in one shell invocation. */
     fun buildBatchForceStopCommand(packages: Collection<String>): String =
         packages.distinct().joinToString("; ") { "am force-stop ${AppControlCodec.quote(it)}" }
@@ -225,6 +236,8 @@ object DozeParser {
  */
 object DozeController {
 
+    private const val AUTO_CLOSE_DELIM = "__ARITRABATT_RECENTS__"
+
     suspend fun queryState(): DeviceIdleSnapshot = withContext(Dispatchers.IO) {
         if (!ShizukuShell.hasPermission()) return@withContext DeviceIdleSnapshot()
         try {
@@ -246,7 +259,8 @@ object DozeController {
     suspend fun queryRecentsPackages(): Set<String> = withContext(Dispatchers.IO) {
         if (!ShizukuShell.hasPermission()) return@withContext emptySet()
         try {
-            DozeParser.parseRecentsPackages(ShizukuShell.capture("dumpsys activity recents").stdout)
+            val out = ShizukuShell.capture("dumpsys activity recents | grep -E 'realActivity=|affinity='").stdout
+            DozeParser.parseRecentsPackages(out)
         } catch (_: Throwable) {
             emptySet()
         }
@@ -255,9 +269,29 @@ object DozeController {
     suspend fun queryForegroundPackage(): String? = withContext(Dispatchers.IO) {
         if (!ShizukuShell.hasPermission()) return@withContext null
         try {
-            DozeParser.parseResumedPackage(ShizukuShell.capture("dumpsys activity activities").stdout)
+            val out = ShizukuShell.capture(
+                "dumpsys activity activities | grep -m 3 -E 'topResumedActivity|mResumedActivity|ResumedActivity'",
+            ).stdout
+            DozeParser.parseResumedPackage(out)
         } catch (_: Throwable) {
             null
+        }
+    }
+
+    /** Queries both foreground package and Recents list in a single filtered Shizuku IPC call. */
+    suspend fun queryAutoCloseSnapshot(): Pair<String?, Set<String>> = withContext(Dispatchers.IO) {
+        if (!ShizukuShell.hasPermission()) return@withContext null to emptySet()
+        try {
+            val cmd = "dumpsys activity activities | grep -m 3 -E 'topResumedActivity|mResumedActivity|ResumedActivity'; " +
+                "echo '$AUTO_CLOSE_DELIM'; " +
+                "dumpsys activity recents | grep -E 'realActivity=|affinity='"
+            val out = ShizukuShell.capture(cmd).stdout
+            val parts = out.split(AUTO_CLOSE_DELIM, limit = 2)
+            val fg = DozeParser.parseResumedPackage(parts.getOrElse(0) { "" })
+            val recents = DozeParser.parseRecentsPackages(parts.getOrElse(1) { "" })
+            fg to recents
+        } catch (_: Throwable) {
+            null to emptySet()
         }
     }
 

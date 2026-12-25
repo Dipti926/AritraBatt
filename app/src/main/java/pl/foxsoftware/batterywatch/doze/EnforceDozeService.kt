@@ -301,11 +301,13 @@ class EnforceDozeService : Service() {
                 "mState=${after.deepState}, mLight=${after.lightState}, motion=${after.motionEnabled ?: false}, tuned=${after.tunedConstantsActive}",
             )
 
-            // Persistent watchdog loop while screen stays off: if OriginOS 7 or a wakelock kicks
-            // the phone out of Deep Doze, log the culprit, re-stop restricted/auto-close apps, and RE-ENFORCE Deep Doze!
+            // Adaptive watchdog loop while screen stays off:
+            // Starts at 3m to catch immediate OriginOS drops, then backs off (10m -> 20m -> 30m)
+            // once Deep Doze is steady — ~10x fewer overnight wakeups!
             var confirmedDeepOnce = after.isDeepDoze
+            var stableChecks = if (after.isDeepDoze) 1 else 0
             while (isActive && sessionStartTs > 0L && prefs.enabled && pm?.isInteractive != true) {
-                delay(3 * 60_000L)
+                delay(pl.foxsoftware.batterywatch.domain.DozeParser.nextWatchdogDelayMs(stableChecks))
                 if (!isActive || sessionStartTs <= 0L || !prefs.enabled || pm?.isInteractive == true) break
                 if (!ShizukuShell.hasPermission()) break
 
@@ -313,6 +315,7 @@ class EnforceDozeService : Service() {
                 _currentState.value = cur
                 when {
                     cur.isDeepDoze -> {
+                        stableChecks++
                         if (!confirmedDeepOnce) {
                             confirmedDeepOnce = true
                             db.logEvent("ENTER_DEEP", cur.deepState, "Confirmed Deep Doze (tuned=${cur.tunedConstantsActive})")
@@ -322,6 +325,7 @@ class EnforceDozeService : Service() {
                         db.logEvent("MAINTENANCE", cur.deepState, "Brief maintenance window active")
                     }
                     else -> {
+                        stableChecks = 0
                         val locks = DozeController.queryActiveWakelocks()
                         locks.take(5).forEach { wl ->
                             sessionBreakerWakelocks += "${wl.tag} (${wl.durationText})"
@@ -344,7 +348,10 @@ class EnforceDozeService : Service() {
                             re.deepState,
                             "Dropped to ${cur.deepState}; re-forced Deep Doze → ${re.deepState}",
                         )
-                        if (re.isDeepDoze) sessionMode = "FORCED_DEEP"
+                        if (re.isDeepDoze) {
+                            sessionMode = "FORCED_DEEP"
+                            stableChecks = 1
+                        }
                     }
                 }
             }
@@ -441,37 +448,83 @@ class EnforceDozeService : Service() {
         }
     }
 
-    /** Monitors foreground transitions & recents removals to auto-close selected apps via Shizuku. */
+    /**
+     * Battery-friendly Auto-Close loop (screen-on only):
+     * - Prefers zero-shell UsageStatsManager events for foreground app tracking when granted.
+     * - Only checks filtered `dumpsys activity recents` every 15s (instead of full dumps every 5s).
+     * - Falls back to a single combined grep-filtered Shizuku call every 10s if UsageStats is unavailable.
+     */
     private fun startAutoCloseLoop() {
         if (!prefs.autoCloseEnabled || prefs.autoClosePackages.isEmpty() || autoCloseJob?.isActive == true) return
         autoCloseJob = scope.launch {
+            var lastRecentsCheckMs = 0L
+            var lastFg: String? = null
+            var lastEventQueryMs = System.currentTimeMillis() - 10_000L
+            var cachedUsageOp = false
+            var cachedUsageOpAtMs = 0L
+            val usm = getSystemService(android.app.usage.UsageStatsManager::class.java)
+            val pm = getSystemService(PowerManager::class.java)
+
             while (isActive && prefs.autoCloseEnabled) {
-                val pm = getSystemService(PowerManager::class.java)
                 if (pm?.isInteractive == false) break
                 val targets = prefs.autoClosePackages
                 if (targets.isEmpty()) break
                 if (ShizukuShell.hasPermission()) {
                     val now = System.currentTimeMillis()
-                    val fg = DozeController.queryForegroundPackage()
-                    val recents = DozeController.queryRecentsPackages()
+                    if (usm != null && (cachedUsageOpAtMs == 0L || now - cachedUsageOpAtMs >= 60_000L)) {
+                        cachedUsageOp = reader.permissions().usageOpAllowed
+                        cachedUsageOpAtMs = now
+                    }
+                    val useUsageEvents = usm != null && cachedUsageOp
+                    var fg: String? = lastFg
+                    var recentsChecked = false
+                    var recents: Set<String> = previousRecents
 
+                    if (useUsageEvents) {
+                        val events = runCatching { usm!!.queryEvents(lastEventQueryMs, now) }.getOrNull()
+                        if (events != null) {
+                            val ev = android.app.usage.UsageEvents.Event()
+                            while (events.hasNextEvent()) {
+                                events.getNextEvent(ev)
+                                if (ev.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED) {
+                                    fg = ev.packageName
+                                }
+                            }
+                            lastEventQueryMs = now - 500L
+                        }
+                        if (now - lastRecentsCheckMs >= 15_000L) {
+                            recents = DozeController.queryRecentsPackages()
+                            lastRecentsCheckMs = now
+                            recentsChecked = true
+                        }
+                    } else {
+                        val snap = DozeController.queryAutoCloseSnapshot()
+                        fg = snap.first ?: lastFg
+                        recents = snap.second
+                        lastRecentsCheckMs = now
+                        recentsChecked = true
+                    }
+
+                    lastFg = fg
                     if (fg != null && fg in targets) {
                         lastForegroundSeen[fg] = now
                     }
 
                     // 1. Removed from Recents menu
-                    val removedFromRecents = previousRecents.intersect(targets) - recents
-                    val toStopFromRecents = removedFromRecents.filter { pkg ->
-                        pkg != fg && !AppControlCodec.isProtected(pkg, packageName)
-                    }
-                    if (toStopFromRecents.isNotEmpty()) {
-                        DozeController.forceStopPackagesBatch(toStopFromRecents)
-                        toStopFromRecents.forEach { pkg ->
-                            db.logEvent("AUTO_CLOSE", "RECENTS", "Force-stopped $pkg (removed from Recents)")
-                            lastForegroundSeen.remove(pkg)
+                    if (recentsChecked) {
+                        val removedFromRecents = previousRecents.intersect(targets) - recents
+                        val toStopFromRecents = removedFromRecents.filter { pkg ->
+                            pkg != fg && !AppControlCodec.isProtected(pkg, packageName)
                         }
+                        if (toStopFromRecents.isNotEmpty()) {
+                            DozeController.forceStopPackagesBatch(toStopFromRecents)
+                            toStopFromRecents.forEach { pkg ->
+                                db.logEvent("AUTO_CLOSE", "RECENTS", "Force-stopped $pkg (removed from Recents)")
+                                lastForegroundSeen.remove(pkg)
+                            }
+                        }
+                        previousRecents = recents
                     }
-                    previousRecents = recents
 
                     // 2. Left foreground past grace delay (when delay > 0)
                     val graceMs = prefs.autoCloseDelaySeconds * 1000L
@@ -488,8 +541,10 @@ class EnforceDozeService : Service() {
                             }
                         }
                     }
+                    delay(if (useUsageEvents) 5_000L else 10_000L)
+                } else {
+                    delay(15_000L)
                 }
-                delay(5_000L)
             }
         }
     }
