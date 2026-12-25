@@ -4,7 +4,7 @@
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/FoxSoftware-code/BatteryWatch)](../../releases/latest)
-![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
+![Android 15+](https://img.shields.io/badge/Android-15%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -36,7 +36,7 @@ turns it into a readable diagnosis and suggests concrete fixes. Every fix can be
 
 ## Requirements
 
-- Android 12 (API 31) or newer. Developed and tested on a **OnePlus CPH2609 running Android 16**. On other phones some data may be missing or formatted differently. Please [report it](../../issues).
+- Android 15 (API 35) or newer. Developed and tested on an **iQOO 13 running Android 17**. On other phones some data may be missing or formatted differently. Please [report it](../../issues).
 - A computer with [ADB](https://developer.android.com/tools/adb), and USB or wireless debugging enabled on the phone.
 - Optional: [Shizuku](https://shizuku.rikka.app/) for actions that need shell privileges.
 
