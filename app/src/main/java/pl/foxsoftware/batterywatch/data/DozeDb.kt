@@ -174,6 +174,26 @@ class DozePrefs(context: Context) {
         get() = sp.getBoolean("allow_charging", false)
         set(v) = sp.edit().putBoolean("allow_charging", v).apply()
 
+    /** Apply Android version-aware Doze timeouts (Comatose+ style) so Deep Doze sticks on OriginOS 7. */
+    var tuneDozeConstants: Boolean
+        get() = sp.getBoolean("tune_doze_constants", true)
+        set(v) = sp.edit().putBoolean("tune_doze_constants", v).apply()
+
+    /** Keep Forced Deep Doze active even across screen unlocks until the user taps Exit Doze or disables it. */
+    var keepForcedOnUnlock: Boolean
+        get() = sp.getBoolean("keep_forced_on_unlock", false)
+        set(v) = sp.edit().putBoolean("keep_forced_on_unlock", v).apply()
+
+    /** Persisted flag so START_STICKY restarts on OriginOS remember Force Deep Doze was active. */
+    var forcedActive: Boolean
+        get() = sp.getBoolean("forced_active", false)
+        set(v) = sp.edit().putBoolean("forced_active", v).apply()
+
+    /** Tracks whether we wrote device_idle_constants / device_config so we can cleanly restore defaults. */
+    var constantsApplied: Boolean
+        get() = sp.getBoolean("constants_applied", false)
+        set(v) = sp.edit().putBoolean("constants_applied", v).apply()
+
     /** Auto-close user-selected apps when left or swiped away from recents (via Shizuku). */
     var autoCloseEnabled: Boolean
         get() = sp.getBoolean("auto_close_on", false)

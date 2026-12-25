@@ -82,6 +82,7 @@ import pl.foxsoftware.batterywatch.domain.SysfsBatterySnapshot
 import pl.foxsoftware.batterywatch.domain.TimePoint
 import pl.foxsoftware.batterywatch.domain.TopologyInput
 import pl.foxsoftware.batterywatch.domain.TopologyMode
+import pl.foxsoftware.batterywatch.domain.BatteryStatsScaler
 import pl.foxsoftware.batterywatch.doze.EnforceDozeService
 import pl.foxsoftware.batterywatch.overlay.LiveMonitorService
 import pl.foxsoftware.batterywatch.overlay.LiveNotifMetric
@@ -94,6 +95,9 @@ data class DiagnosisState(
     val loading: Boolean = false,
     val error: String? = null,
     val report: BatteryStatsReport? = null,
+    val rawReport: BatteryStatsReport? = null,
+    val mahScaleFactor: Double = 1.0,
+    val mahCalibrationNote: String? = null,
     val findings: List<Finding> = emptyList(),
     val analyzedAt: Long? = null,
     /** UID -> pakiet, który wolno ograniczać; liczone raz na analizę (launcher i klawiatury czytane raz). */
@@ -659,8 +663,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _diagnosis.update { it.copy(loading = true, error = null) }
         try {
             val result = withContext(Dispatchers.Default) {
-                val report = BatteryStatsParser.parse(ShellRunner.dumpsys("batterystats"))
+                val rawReport = BatteryStatsParser.parse(ShellRunner.dumpsys("batterystats"))
                 val topo = _telemetry.value.topology
+                val measuredFull = _telemetry.value.healthEstimate?.measuredFullMah
+                val scaled = BatteryStatsScaler.scale(rawReport, topo, measuredFull)
+                val report = scaled.report
                 val snap = reader.snapshot().copy(
                     capacityMultiplier = topo.capacityMultiplier,
                     designCapacityMah = topo.designCapacityMah,
@@ -675,9 +682,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     emptySet()
                 }
                 val restrictable = names.restrictablePackages(report.apps.map { it.uid }, companions)
-                Triple(report, FindingsEngine.evaluate(report, snap, names::name, names::packageOf, restrictable::get), restrictable)
+                Triple(scaled, FindingsEngine.evaluate(report, snap, names::name, names::packageOf, restrictable::get), restrictable)
             }
-            val report = result.first
+            val scaled = result.first
+            val report = scaled.report
             val now = System.currentTimeMillis()
             val previous = planPrefs.record(
                 report.startClockTime, now,
@@ -685,8 +693,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
             _markedDone.value = planPrefs.markedDone
             _diagnosis.value = DiagnosisState(
-                report = report, findings = result.second, analyzedAt = now,
-                restrictable = result.third, previousCycle = previous,
+                report = report,
+                rawReport = scaled.report.copy(
+                    dischargeMah = scaled.rawDischargeMah,
+                    estimatedCapacityMah = scaled.rawEstimatedCapacityMah,
+                ),
+                mahScaleFactor = scaled.scaleFactor,
+                mahCalibrationNote = scaled.calibrationNote,
+                findings = result.second,
+                analyzedAt = now,
+                restrictable = result.third,
+                previousCycle = previous,
             )
             refreshStopped()
             refreshTelemetry(probeSysfs = false)
@@ -1119,6 +1136,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _dozeAllowCharging = MutableStateFlow(dozePrefs.allowWhileCharging)
     val dozeAllowCharging: StateFlow<Boolean> = _dozeAllowCharging.asStateFlow()
 
+    private val _dozeTuneConstants = MutableStateFlow(dozePrefs.tuneDozeConstants)
+    val dozeTuneConstants: StateFlow<Boolean> = _dozeTuneConstants.asStateFlow()
+
+    private val _dozeKeepForcedOnUnlock = MutableStateFlow(dozePrefs.keepForcedOnUnlock)
+    val dozeKeepForcedOnUnlock: StateFlow<Boolean> = _dozeKeepForcedOnUnlock.asStateFlow()
+
     private val _autoCloseEnabled = MutableStateFlow(dozePrefs.autoCloseEnabled)
     val autoCloseEnabled: StateFlow<Boolean> = _autoCloseEnabled.asStateFlow()
 
@@ -1164,11 +1187,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setDozeEnabled(on: Boolean) {
         dozePrefs.enabled = on
         _dozeEnabled.value = on
-        EnforceDozeService.sync(getApplication())
-        _message.value = if (on) {
-            if (ShizukuShell.hasPermission()) "Force Deep Doze enabled" else "Force Deep Doze enabled — grant Shizuku permission"
+        if (on) {
+            EnforceDozeService.syncConfig(getApplication())
         } else {
-            "Force Deep Doze disabled"
+            EnforceDozeService.sync(getApplication())
+            if (dozePrefs.constantsApplied && ShizukuShell.hasPermission()) {
+                viewModelScope.launch {
+                    DozeController.exitForcedDoze(
+                        reenableMotion = dozePrefs.disableMotion,
+                        restoreConstants = true,
+                    )
+                    dozePrefs.forcedActive = false
+                    dozePrefs.constantsApplied = false
+                    refreshDozeData()
+                }
+            }
+        }
+        _message.value = if (on) {
+            if (ShizukuShell.hasPermission()) "Force Deep Doze enabled & armed" else "Force Deep Doze enabled — grant Shizuku permission"
+        } else {
+            "Force Deep Doze disabled & OEM defaults restored"
         }
     }
 
@@ -1188,6 +1226,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _dozeAllowCharging.value = on
     }
 
+    fun setDozeTuneConstants(on: Boolean) {
+        dozePrefs.tuneDozeConstants = on
+        _dozeTuneConstants.value = on
+        EnforceDozeService.syncConfig(getApplication())
+        _message.value = if (on) "Comatose+ Doze tuning enabled" else "Comatose+ Doze tuning disabled (restoring defaults)"
+    }
+
+    fun setDozeKeepForcedOnUnlock(on: Boolean) {
+        dozePrefs.keepForcedOnUnlock = on
+        _dozeKeepForcedOnUnlock.value = on
+        _message.value = if (on) "Forced Deep Doze will stay locked across unlocks" else "Doze lock pauses on unlock (re-arms on screen off)"
+    }
+
     fun forceDozeNow() = viewModelScope.launch {
         if (!ShizukuShell.hasPermission()) {
             _message.value = "Shizuku permission required for Force Deep Doze"
@@ -1197,10 +1248,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (EnforceDozeService.running.value) {
             EnforceDozeService.forceNow(app)
         } else {
-            val snap = DozeController.forceDeepDoze(dozePrefs.disableMotion)
+            DozeController.selfExempt(app.packageName)
+            val snap = DozeController.forceDeepDoze(
+                disableMotion = dozePrefs.disableMotion,
+                tuneConstants = dozePrefs.tuneDozeConstants,
+            )
+            dozePrefs.forcedActive = true
+            if (dozePrefs.tuneDozeConstants) dozePrefs.constantsApplied = true
             _dozeLiveSnapshot.value = snap
             withContext(Dispatchers.IO) {
-                dozeDb.logEvent("FORCED_DEEP", snap.deepState, "Manual Deep Doze triggered")
+                dozeDb.logEvent("FORCED_DEEP", snap.deepState, "Manual Deep Doze (tuned=${snap.tunedConstantsActive})")
             }
         }
         _message.value = "Deep Doze triggered via Shizuku"
@@ -1216,10 +1273,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (EnforceDozeService.running.value) {
             EnforceDozeService.exitNow(app)
         } else {
-            val snap = DozeController.exitForcedDoze(dozePrefs.disableMotion)
+            val snap = DozeController.exitForcedDoze(
+                reenableMotion = dozePrefs.disableMotion,
+                restoreConstants = dozePrefs.constantsApplied,
+            )
+            dozePrefs.forcedActive = false
+            dozePrefs.constantsApplied = false
             _dozeLiveSnapshot.value = snap
             withContext(Dispatchers.IO) {
-                dozeDb.logEvent("UNFORCE", snap.deepState, "Manual exit from Deep Doze")
+                dozeDb.logEvent("UNFORCE", snap.deepState, "Manual exit & restored OEM Doze defaults")
             }
         }
         _message.value = "Exited Forced Deep Doze"

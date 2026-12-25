@@ -278,12 +278,14 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
             }
         }
 
-        // --- FORCE DEEP DOZE (EnforceDoze via Shizuku) ---
+        // --- FORCE DEEP DOZE (EnforceDoze + Comatose+ via Shizuku) ---
         val dozeOn by vm.dozeEnabled.collectAsState()
         val dozeDelay by vm.dozeDelaySeconds.collectAsState()
         val dozeDisableMotion by vm.dozeDisableMotion.collectAsState()
         val dozeAllowCharging by vm.dozeAllowCharging.collectAsState()
         val enforceRestrictedOff by vm.enforceRestrictedOnScreenOff.collectAsState()
+        val dozeTuneConstants by vm.dozeTuneConstants.collectAsState()
+        val dozeKeepForced by vm.dozeKeepForcedOnUnlock.collectAsState()
         val dozeServiceState by vm.dozeCurrentState.collectAsState()
         val dozeFallbackSnap by vm.dozeLiveSnapshot.collectAsState()
         val activeDozeSnap = if (dozeServiceState.deepState != "UNKNOWN") dozeServiceState else dozeFallbackSnap
@@ -293,7 +295,7 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("Force Deep Doze (EnforceDoze)", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Forces Android into Deep Doze via Shizuku right after screen-off (or delay) and logs duration, battery used, and wake breakers.",
+                        "Forces & re-enforces Deep Doze via Shizuku, applies Comatose+ Doze timeouts, self-exempts AritraBatt from OEM kills, and logs wake breakers.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -301,27 +303,37 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                 Switch(checked = dozeOn, onCheckedChange = vm::setDozeEnabled)
             }
             Spacer(Modifier.height(8.dp))
-            StatusPill(
-                text = when {
-                    !shizuku.granted -> "Shizuku needed to force Deep Doze"
-                    activeDozeSnap.isDeepDoze && activeDozeSnap.forceIdle -> "State: Forced Deep Doze"
-                    activeDozeSnap.isDeepDoze -> "State: Deep Doze"
-                    activeDozeSnap.isLightDoze -> "State: Light Doze"
-                    activeDozeSnap.deepState != "UNKNOWN" -> "State: ${activeDozeSnap.modeLabel}"
-                    else -> "Ready · Waiting for screen-off"
-                },
-                color = when {
-                    !shizuku.granted -> tokens.warning
-                    activeDozeSnap.isDeepDoze -> tokens.good
-                    activeDozeSnap.isLightDoze -> tokens.infoBlue
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                containerColor = when {
-                    !shizuku.granted -> tokens.warningContainer
-                    activeDozeSnap.isDeepDoze -> tokens.goodContainer
-                    else -> tokens.nestedSurface
-                },
-            )
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StatusPill(
+                    text = when {
+                        !shizuku.granted -> "Shizuku needed to force Deep Doze"
+                        activeDozeSnap.isDeepDoze && activeDozeSnap.forceIdle -> "State: Forced Deep Doze"
+                        activeDozeSnap.isDeepDoze -> "State: Deep Doze"
+                        activeDozeSnap.isLightDoze -> "State: Light Doze"
+                        activeDozeSnap.deepState != "UNKNOWN" -> "State: ${activeDozeSnap.modeLabel}"
+                        else -> "Ready · Waiting for screen-off"
+                    },
+                    color = when {
+                        !shizuku.granted -> tokens.warning
+                        activeDozeSnap.isDeepDoze -> tokens.good
+                        activeDozeSnap.isLightDoze -> tokens.infoBlue
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    containerColor = when {
+                        !shizuku.granted -> tokens.warningContainer
+                        activeDozeSnap.isDeepDoze -> tokens.goodContainer
+                        else -> tokens.nestedSurface
+                    },
+                )
+                if (shizuku.granted && dozeTuneConstants) {
+                    StatusPill(
+                        text = if (activeDozeSnap.tunedConstantsActive) "Profile: Tuned ✓" else "Profile: Pending",
+                        color = if (activeDozeSnap.tunedConstantsActive) tokens.good else tokens.warning,
+                        containerColor = if (activeDozeSnap.tunedConstantsActive) tokens.goodContainer else tokens.warningContainer,
+                        showDot = false,
+                    )
+                }
+            }
             Spacer(Modifier.height(8.dp))
             Text("Delay After Screen Off", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
@@ -346,10 +358,24 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
+                    Text("Tune Doze Profile (Comatose+)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text("Applies Android 14–17 device_idle_constants / DeviceConfig overrides so Deep Doze sticks and isn't reset by OEM sleep policies.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = dozeTuneConstants, onCheckedChange = vm::setDozeTuneConstants)
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
                     Text("Disable Motion Sensors", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     Text("Prevents walking or pocket movement from breaking Deep Doze.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = dozeDisableMotion, onCheckedChange = vm::setDozeDisableMotion)
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Keep Forced Across Unlock", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text("Keeps mForceIdle locked ON even when you unlock the phone until you tap Exit Doze (may delay notifications).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = dozeKeepForced, onCheckedChange = vm::setDozeKeepForcedOnUnlock)
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -373,7 +399,7 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = tokens.amber),
                     modifier = Modifier.weight(1f),
-                ) { Text("Force Deep Doze", maxLines = 1) }
+                ) { Text("Force Now", maxLines = 1) }
                 OutlinedButton(
                     onClick = vm::exitDozeNow,
                     enabled = shizuku.granted,

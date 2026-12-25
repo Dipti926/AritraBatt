@@ -103,9 +103,16 @@ class EnforceDozeService : Service() {
                 screenOffJob?.cancel()
                 autoCloseJob?.cancel()
                 scope.launch {
-                    if (forcedActive) {
-                        DozeController.exitForcedDoze(prefs.disableMotion)
+                    val wasForced = prefs.forcedActive || forcedActive
+                    val hadConstants = prefs.constantsApplied
+                    if (wasForced || hadConstants) {
+                        DozeController.exitForcedDoze(
+                            reenableMotion = prefs.disableMotion,
+                            restoreConstants = hadConstants,
+                        )
                         forcedActive = false
+                        prefs.forcedActive = false
+                        prefs.constantsApplied = false
                     }
                 }
                 _running.value = false
@@ -114,18 +121,47 @@ class EnforceDozeService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_FORCE_NOW -> scope.launch {
-                val snap = DozeController.forceDeepDoze(prefs.disableMotion)
+                DozeController.selfExempt(packageName)
+                val snap = DozeController.forceDeepDoze(
+                    disableMotion = prefs.disableMotion,
+                    tuneConstants = prefs.tuneDozeConstants,
+                )
                 forcedActive = true
+                prefs.forcedActive = true
+                if (prefs.tuneDozeConstants) prefs.constantsApplied = true
                 _currentState.value = snap
-                db.logEvent("FORCED_DEEP", snap.deepState, "Manual Deep Doze triggered")
+                db.logEvent(
+                    "FORCED_DEEP",
+                    snap.deepState,
+                    "Manual Deep Doze (mState=${snap.deepState}, tuned=${snap.tunedConstantsActive})",
+                )
             }
             ACTION_EXIT_NOW -> scope.launch {
-                val snap = DozeController.exitForcedDoze(prefs.disableMotion)
+                val snap = DozeController.exitForcedDoze(
+                    reenableMotion = prefs.disableMotion,
+                    restoreConstants = prefs.constantsApplied,
+                )
                 forcedActive = false
+                prefs.forcedActive = false
+                prefs.constantsApplied = false
                 _currentState.value = snap
-                db.logEvent("UNFORCE", snap.deepState, "Manual exit from Deep Doze")
+                db.logEvent("UNFORCE", snap.deepState, "Manual exit & restored OEM Doze defaults")
+            }
+            ACTION_SYNC_CONFIG -> scope.launch {
+                if (prefs.enabled && ShizukuShell.hasPermission()) {
+                    DozeController.selfExempt(packageName)
+                    if (prefs.tuneDozeConstants) {
+                        val ok = DozeController.applyDozeConstants()
+                        if (ok) prefs.constantsApplied = true
+                    } else if (prefs.constantsApplied) {
+                        DozeController.restoreDozeConstants()
+                        prefs.constantsApplied = false
+                    }
+                    _currentState.value = DozeController.queryState()
+                }
             }
         }
+        forcedActive = prefs.forcedActive
         val n = buildNotification(
             if (prefs.enabled) "EnforceDoze active" else "Auto-Close active",
             buildStatusText(),
@@ -136,13 +172,34 @@ class EnforceDozeService : Service() {
             startForeground(NOTIF_ID, n)
         }
         _running.value = true
+
+        // Self-exempt on startup (burakgon/stop pattern) and ensure tuned constants stay applied
+        scope.launch {
+            if (ShizukuShell.hasPermission()) {
+                DozeController.selfExempt(packageName)
+                if (prefs.enabled && prefs.tuneDozeConstants && !prefs.constantsApplied) {
+                    val ok = DozeController.applyDozeConstants()
+                    if (ok) prefs.constantsApplied = true
+                }
+                _currentState.value = DozeController.queryState()
+            }
+        }
+
         val pm = getSystemService(PowerManager::class.java)
-        if (pm?.isInteractive != false) startAutoCloseLoop()
+        if (pm?.isInteractive == false) {
+            if (prefs.enabled && screenOffJob?.isActive != true) onScreenOff()
+        } else {
+            startAutoCloseLoop()
+        }
         return START_STICKY
     }
 
     private fun buildStatusText(): String = buildList {
-        if (prefs.enabled) add("Deep Doze (${if (prefs.delaySeconds == 0) "immediate" else "${prefs.delaySeconds}s delay"})")
+        if (prefs.enabled) {
+            val d = if (prefs.delaySeconds == 0) "immediate" else "${prefs.delaySeconds}s delay"
+            val tag = if (prefs.tuneDozeConstants) " · Tuned" else ""
+            add("Deep Doze ($d$tag)")
+        }
         if (prefs.autoCloseEnabled) add("Auto-Close (${prefs.autoClosePackages.size} apps)")
     }.joinToString(" · ").ifEmpty { "Monitoring idle & background state" }
 
@@ -225,8 +282,13 @@ class EnforceDozeService : Service() {
             val preSnap = DozeController.queryState()
             preSnap.whitelistUserApps.forEach { sessionResistingApps += "$it (exempt)" }
 
-            val after = DozeController.forceDeepDoze(prefs.disableMotion)
+            val after = DozeController.forceDeepDoze(
+                disableMotion = prefs.disableMotion,
+                tuneConstants = prefs.tuneDozeConstants,
+            )
             forcedActive = true
+            prefs.forcedActive = true
+            if (prefs.tuneDozeConstants) prefs.constantsApplied = true
             _currentState.value = after
             sessionMode = when {
                 after.isDeepDoze -> "FORCED_DEEP"
@@ -236,38 +298,54 @@ class EnforceDozeService : Service() {
             db.logEvent(
                 "FORCED_DEEP",
                 after.deepState,
-                "mState=${after.deepState}, mLight=${after.lightState}, motion=${after.motionEnabled ?: false}",
+                "mState=${after.deepState}, mLight=${after.lightState}, motion=${after.motionEnabled ?: false}, tuned=${after.tunedConstantsActive}",
             )
 
-            // Guard loop: deferred by Doze with zero wakelock; if a maintenance window or wakelock
-            // breaks Deep Doze while screen is still off, re-stop restricted apps & re-force Deep Doze.
-            while (isActive && sessionStartTs > 0L && !pm.isInteractive) {
-                delay(5 * 60_000L)
-                if (!isActive || sessionStartTs <= 0L || pm.isInteractive) break
-                val mid = DozeController.queryState()
-                _currentState.value = mid
-                if (mid.isDeepDoze) {
-                    db.logEvent("ENTER_DEEP", mid.deepState, "Confirmed Deep Doze")
-                } else {
-                    val locks = DozeController.queryActiveWakelocks()
-                    locks.take(5).forEach { wl ->
-                        sessionBreakerWakelocks += "${wl.tag} (${wl.durationText})"
-                        wl.uid?.let { uid -> sessionResistingApps += names.packageOf(uid) ?: "UID $uid" }
+            // Persistent watchdog loop while screen stays off: if OriginOS 7 or a wakelock kicks
+            // the phone out of Deep Doze, log the culprit, re-stop restricted/auto-close apps, and RE-ENFORCE Deep Doze!
+            var confirmedDeepOnce = after.isDeepDoze
+            while (isActive && sessionStartTs > 0L && prefs.enabled && pm?.isInteractive != true) {
+                delay(3 * 60_000L)
+                if (!isActive || sessionStartTs <= 0L || !prefs.enabled || pm?.isInteractive == true) break
+                if (!ShizukuShell.hasPermission()) break
+
+                val cur = DozeController.queryState()
+                _currentState.value = cur
+                when {
+                    cur.isDeepDoze -> {
+                        if (!confirmedDeepOnce) {
+                            confirmedDeepOnce = true
+                            db.logEvent("ENTER_DEEP", cur.deepState, "Confirmed Deep Doze (tuned=${cur.tunedConstantsActive})")
+                        }
                     }
-                    val reStop = buildSet {
-                        if (prefs.autoCloseEnabled) addAll(prefs.autoClosePackages)
-                        if (prefs.enforceRestrictedOnScreenOff) addAll(prefs.enforcedRestrictedPackages)
-                    }.filterNot { AppControlCodec.isProtected(it, packageName) }
-                    if (reStop.isNotEmpty()) {
-                        DozeController.forceStopPackagesBatch(reStop)
+                    cur.isMaintenance -> {
+                        db.logEvent("MAINTENANCE", cur.deepState, "Brief maintenance window active")
                     }
-                    val reForced = DozeController.forceDeepDoze(prefs.disableMotion)
-                    _currentState.value = reForced
-                    db.logEvent(
-                        "MAINTENANCE",
-                        reForced.deepState,
-                        "Re-enforced Deep Doze (was ${mid.deepState}, now ${reForced.deepState})",
-                    )
+                    else -> {
+                        val locks = DozeController.queryActiveWakelocks()
+                        locks.take(5).forEach { wl ->
+                            sessionBreakerWakelocks += "${wl.tag} (${wl.durationText})"
+                            wl.uid?.let { uid -> sessionResistingApps += names.packageOf(uid) ?: "UID $uid" }
+                        }
+                        val reStop = buildSet {
+                            if (prefs.autoCloseEnabled) addAll(prefs.autoClosePackages)
+                            if (prefs.enforceRestrictedOnScreenOff) addAll(prefs.enforcedRestrictedPackages)
+                        }.filterNot { AppControlCodec.isProtected(it, packageName) }
+                        if (reStop.isNotEmpty()) {
+                            DozeController.forceStopPackagesBatch(reStop)
+                        }
+                        val re = DozeController.forceDeepDoze(
+                            disableMotion = prefs.disableMotion,
+                            tuneConstants = prefs.tuneDozeConstants && !cur.tunedConstantsActive,
+                        )
+                        _currentState.value = re
+                        db.logEvent(
+                            "RE_ENFORCE",
+                            re.deepState,
+                            "Dropped to ${cur.deepState}; re-forced Deep Doze → ${re.deepState}",
+                        )
+                        if (re.isDeepDoze) sessionMode = "FORCED_DEEP"
+                    }
                 }
             }
         }
@@ -340,13 +418,24 @@ class EnforceDozeService : Service() {
             }
             sessionStartTs = 0L
 
-            val shouldUnforce = forcedActive ||
-                (prefs.enabled && ShizukuShell.hasPermission() && DozeController.queryState().forceIdle)
+            val shouldUnforce = !prefs.keepForcedOnUnlock && (
+                forcedActive || prefs.forcedActive ||
+                    (prefs.enabled && ShizukuShell.hasPermission() && DozeController.queryState().forceIdle)
+                )
             if (shouldUnforce) {
-                val restored = DozeController.exitForcedDoze(prefs.disableMotion)
+                // Keep Comatose+ Doze constants applied while EnforceDoze toggle remains ON!
+                // Only unforce the transient idle lock so notifications & network wake cleanly.
+                val restored = DozeController.exitForcedDoze(
+                    reenableMotion = prefs.disableMotion,
+                    restoreConstants = false,
+                )
                 forcedActive = false
+                prefs.forcedActive = false
                 _currentState.value = restored
-                db.logEvent("UNFORCE", restored.deepState, "Restored motion & active state on wake")
+                db.logEvent("UNFORCE", restored.deepState, "Screen on: paused idle lock (EnforceDoze stays armed)")
+            } else if (prefs.keepForcedOnUnlock && (forcedActive || prefs.forcedActive)) {
+                _currentState.value = DozeController.queryState()
+                db.logEvent("KEEP_FORCED", _currentState.value.deepState, "Kept Forced Deep Doze locked across unlock")
             }
             startAutoCloseLoop()
         }
@@ -436,6 +525,7 @@ class EnforceDozeService : Service() {
         private const val ACTION_STOP = "pl.foxsoftware.batterywatch.STOP_ENFORCE_DOZE"
         private const val ACTION_FORCE_NOW = "pl.foxsoftware.batterywatch.FORCE_DOZE_NOW"
         private const val ACTION_EXIT_NOW = "pl.foxsoftware.batterywatch.EXIT_DOZE_NOW"
+        private const val ACTION_SYNC_CONFIG = "pl.foxsoftware.batterywatch.SYNC_ENFORCE_DOZE_CONFIG"
 
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running.asStateFlow()
@@ -459,6 +549,14 @@ class EnforceDozeService : Service() {
                 start(context)
             } else if (_running.value) {
                 stop(context)
+            }
+        }
+
+        fun syncConfig(context: Context) {
+            if (_running.value) {
+                runCatching { context.startService(Intent(context, EnforceDozeService::class.java).setAction(ACTION_SYNC_CONFIG)) }
+            } else {
+                sync(context)
             }
         }
 

@@ -118,4 +118,31 @@ class DozeParserTest {
         assertTrue(enforceCmd.contains("cmd appops set 'com.example.c' WAKE_LOCK ignore"))
         assertTrue(enforceCmd.contains("am force-stop 'com.example.c'"))
     }
+
+    @Test
+    fun dozeConstantsProfile_versionAwareCommandsAndDumpVerification() {
+        val api30 = pl.foxsoftware.batterywatch.domain.DozeConstantsProfile.applyCommands(30)
+        assertTrue(api30.single().startsWith("settings put global device_idle_constants"))
+
+        val api33 = pl.foxsoftware.batterywatch.domain.DozeConstantsProfile.applyCommands(33)
+        assertTrue(api33.any { it.startsWith("device_config put device_idle inactive_to 0") })
+
+        val api37 = pl.foxsoftware.batterywatch.domain.DozeConstantsProfile.applyCommands(37)
+        assertTrue(api37.single().startsWith("settings put global device_idle_constants"))
+        assertTrue(pl.foxsoftware.batterywatch.domain.DozeConstantsProfile.fallbackDeviceConfigCommands().any { it.startsWith("device_config put device_idle sensing_to 0") })
+
+        val tunedDump = """
+            Settings:
+              inactive_to=+0
+              sensing_to=0
+              locating_to=0
+            mState=IDLE mLightState=OVERRIDE
+            mForceIdle=true
+            mMotionEnabled=false
+            mDeepEnabled=true
+        """.trimIndent()
+        val snap = DozeParser.parseDeviceIdle(tunedDump)
+        assertTrue(snap.tunedConstantsActive)
+        assertEquals(true, snap.deepEnabled)
+    }
 }

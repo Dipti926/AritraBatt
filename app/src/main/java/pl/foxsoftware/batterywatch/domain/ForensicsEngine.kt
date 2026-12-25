@@ -12,6 +12,7 @@ data class SleepStateBreakdown(
     val screenOffAwakeMs: Long,
     val screenOnMs: Long,
     val deepSleepSharePct: Double,
+    val lightDozeSharePct: Double,
     val screenOffAwakeSharePct: Double,
     val screenOnSharePct: Double,
     val totalDrainMah: Double,
@@ -69,15 +70,25 @@ object ForensicsEngine {
 
     fun breakdown(r: BatteryStatsReport, designCapacityMah: Int): SleepStateBreakdown {
         val cap = designCapacityMah.coerceAtLeast(1000).toDouble()
-        val totalMs = r.timeOnBatteryMs.coerceAtLeast(1L)
-        val deepMs = r.deepIdleMs.coerceAtLeast(0L)
-        val lightMs = r.lightIdleMs.coerceAtLeast(0L)
-        val awakeMs = max(0L, r.screenOffTimeMs - deepMs - lightMs)
+        val offCapMs = r.screenOffTimeMs.coerceAtLeast(0L)
         val onMs = r.screenOnTimeMs.coerceAtLeast(0L)
+        // Clamp overlapping OEM Doze counters so Deep + Light + Awake == Screen-Off strictly.
+        val deepMs = r.deepIdleMs.coerceIn(0L, offCapMs)
+        val lightMs = r.lightIdleMs.coerceIn(0L, max(0L, offCapMs - deepMs))
+        val awakeMs = max(0L, offCapMs - deepMs - lightMs)
+        val totalMs = max(r.timeOnBatteryMs, offCapMs + onMs).coerceAtLeast(1L)
 
-        val deepMah = r.deepDozeDischargeMah.coerceAtLeast(0.0)
-        val lightMah = r.lightDozeDischargeMah.coerceAtLeast(0.0)
         val offMah = r.screenOffDischargeMah.coerceAtLeast(0.0)
+        val rawDeepMah = r.deepDozeDischargeMah.coerceAtLeast(0.0)
+        val rawLightMah = r.lightDozeDischargeMah.coerceAtLeast(0.0)
+        val dozeSum = rawDeepMah + rawLightMah
+        // Normalize proportionally if Android reports overlapping deep+light mAh > screen-off total.
+        val (deepMah, lightMah) = if (offMah > 0.0 && dozeSum > offMah) {
+            val scale = offMah / dozeSum
+            (rawDeepMah * scale) to (rawLightMah * scale)
+        } else {
+            rawDeepMah to rawLightMah
+        }
         val awakeMah = max(0.0, offMah - deepMah - lightMah)
         val onMah = r.screenOnDischargeMah.coerceAtLeast(0.0)
         val totalMah = if (r.dischargeMah > 0) r.dischargeMah else offMah + onMah
@@ -86,6 +97,12 @@ object ForensicsEngine {
         fun pctH(mah: Double, ms: Long): Double = ma(mah, ms) / cap * 100.0
         fun share(ms: Long): Double = (ms.toDouble() / totalMs * 100.0).coerceIn(0.0, 100.0)
 
+        val screenOnPctH = if (r.dischargedPctScreenOn > 0 && onMs >= 60_000L) {
+            r.dischargedPctScreenOn / (onMs / 3_600_000.0)
+        } else {
+            pctH(onMah, onMs)
+        }
+
         return SleepStateBreakdown(
             totalOnBatteryMs = r.timeOnBatteryMs,
             deepSleepMs = deepMs,
@@ -93,7 +110,8 @@ object ForensicsEngine {
             screenOffAwakeMs = awakeMs,
             screenOnMs = onMs,
             deepSleepSharePct = share(deepMs),
-            screenOffAwakeSharePct = share(awakeMs + lightMs),
+            lightDozeSharePct = share(lightMs),
+            screenOffAwakeSharePct = share(awakeMs),
             screenOnSharePct = share(onMs),
             totalDrainMah = totalMah,
             deepSleepDrainMah = deepMah,
@@ -106,7 +124,7 @@ object ForensicsEngine {
             screenOnMaAvg = ma(onMah, onMs),
             deepSleepPctPerHour = pctH(deepMah, deepMs),
             screenOffAwakePctPerHour = pctH(awakeMah, awakeMs),
-            screenOnPctPerHour = pctH(onMah, onMs),
+            screenOnPctPerHour = screenOnPctH,
         )
     }
 

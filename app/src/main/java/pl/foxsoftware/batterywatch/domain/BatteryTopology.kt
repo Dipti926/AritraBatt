@@ -512,9 +512,9 @@ object BatteryTopologyDetector {
             cellCount == 2 -> {
                 when {
                     sohStronglyConfirms2x || ratioSuggestsHalfCounter -> 2.0
-                    counterRatio != null && counterRatio in 0.65..1.20 -> 1.0
+                    counterRatio != null && counterRatio in 0.72..1.20 -> 1.0
                     sysfsDesignMah != null && designMah > 0 && sysfsDesignMah.toDouble() / designMah in 0.40..0.58 -> 2.0
-                    matched?.topology == CellTopology.DUAL_SERIES -> 2.0 // Conservative default for 2S when counter unavailable
+                    matched?.topology == CellTopology.DUAL_SERIES -> 2.0 // Conservative default for 2S when counter is ambiguous/unavailable
                     else -> 1.0
                 }
             }

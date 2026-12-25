@@ -5,8 +5,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.60] - 2026-12-25
+
+### Fixed
+- **Persistent Forced Deep Doze (EnforceDoze + Comatose+ patterns)**: Fixed Deep Doze turning off automatically on OriginOS 7 / Android 14–17.
+  - Self-exempts AritraBatt from Doze and background restrictions via Shizuku (`dumpsys deviceidle whitelist`, `RUN_ANY_IN_BACKGROUND=allow`, `WAKE_LOCK=allow`, standby bucket `active`), inspired by `burakgon/stop`.
+  - Adds Android version-aware `device_idle_constants` / `DeviceConfig` tuning with live `dumpsys deviceidle` verification (`Profile: Tuned ✓`), inspired by `jkmungara/comatose-plus`, and restores OEM defaults cleanly when turned off or when tapping **Exit Doze**.
+  - Persists `forcedActive` across `START_STICKY` restarts, steps to `IDLE` up to 4× after `force-idle deep`, and runs a persistent 3-minute screen-off watchdog that logs breaking wakelocks, re-stops restricted/auto-close apps, and re-enforces Deep Doze (`RE_ENFORCE`).
+  - Adds **Keep Forced Across Unlock** toggle for keeping `mForceIdle=true` locked across unlocks until **Exit Doze** is tapped.
+- **Accurate Dual-Cell (`2S`) & OriginOS 7 `mAh` Calibration**: Added `BatteryStatsScaler` to fix under-reported `mAh` values on dual-cell phones (e.g., iQOO 13 `I2401` reporting `1,637 mAh` for `69–70%` on a `6,000 mAh` pack → calibrated to `~4,170 mAh` consistently across `Forensics`, `Usage`, and `Health` with a transparent calibration note pill). Accurate single-cell HALs remain untouched (`1.0×`).
+- **Reconciled Forensics Breakdown**: Clamped overlapping Deep + Light Doze durations and `mAh` to screen-off totals, separated **Light Doze** from **Awake** in a 4-segment bar (`Deep`, `Light`, `Awake`, `Screen`), and aligned Screen-On `%/h` with `batterystats` reported screen-on percentage.
+- **Dual-Cell Topology Edge Case**: Tightened the ambiguous `0.58–0.72` counter ratio range on known `2S` devices so packs like the iQOO 13 don't falsely fall back to `×1`.
+- **UI Polish**: Fixed the truncated `"Force Deep"` button label in Settings (`Force Now`) and color-coded `RE_ENFORCE` / `KEEP_FORCED` events in the Doze event timeline.
+
+### Verification
+- All **104 unit tests passing** (`BatteryStatsScalerTest`, `DozeParserTest`, `ForensicsEngineTest`, `AppControlCodecTest`, `BatteryTopologyTest`, `BatteryMathTest`, `SysfsReaderTest`, `ShellRunnerTest`, `TranslationsTest`).
+- Zero `INTERNET` permission — 100% on-device telemetry and math.
+
+## [1.5.0] - 2026-12-23
+
 ### Added
-- Export to CSV (#29). "Export CSV" buttons on History (battery samples from the selected range), Charging (every saved session with its samples: level, current, voltage, power, temperature, screen, charge counter) and Diagnosis (per-app battery use since the last full charge: mAh screen on/off, time in foreground/background, alarms, CPU, network). The file is saved through the system file picker, so the app needs no storage permission. Comma-separated, dot decimals, UTF-8, local time plus a Unix timestamp in ms.
+- Renamed project to **AritraBatt**, updated release workflow for automated signed/debug-fallback APK publishing with SHA-256 checksums and Sigstore build provenance attestation.
+
+## [1.4.6] - 2026-12-23
+
+### Added
+- Immediate Deep Doze enforcement, **Block Restricted Apps on Screen Off** (batch `am set-standby-bucket restricted`, Doze whitelist removal, `WAKE_LOCK ignore`, `am force-stop`), and `BootReceiver` recovery after reboot.
+
+## [1.4.5] - 2026-12-22
+
+### Added
+- Dual-cell `2S`/`2P`/`1S` topology detector (iQOO 13 / OriginOS 7 support) & OLS/trapezoidal battery math.
+- Material 3 Expressive 5-tab UI (`Health`, `Charging`, `Usage`, `Info`, `Settings`) + `Forensics` Deep Sleep ON/OFF breakdown.
+- Per-app control sheet with UID-level `WAKE_LOCK` & `RUN_ANY_IN_BACKGROUND` enforcement, inline feedback banner, and `FlowRow` standby buckets.
+- Customizable live running notification with cached monochrome battery `%` status bar icon.
+- `EnforceDoze` automation, `Auto-Close` on Leave/Recents via Shizuku, and full Doze session/event SQLite logging.
+- Export to CSV (#29). "Export CSV" buttons on History, Charging, and Diagnosis/Forensics.
 
 ## [1.4.2] - 2026-12-15
 

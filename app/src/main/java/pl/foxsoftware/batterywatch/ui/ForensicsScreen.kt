@@ -138,23 +138,30 @@ fun ForensicsScreen(
             }
             Spacer(Modifier.height(12.dp))
 
-            // 3-segment proportional bar: Deep Sleep (green), Screen-Off Awake (coral), Screen On (blue)
+            // 4-segment proportional bar: Deep Sleep (green), Light Doze (amber), Screen-Off Awake (coral), Screen On (blue)
             val wDeep = bd.deepSleepSharePct.toFloat().coerceAtLeast(0.5f)
-            val wAwake = bd.screenOffAwakeSharePct.toFloat().coerceAtLeast(0.5f)
+            val wLight = bd.lightDozeSharePct.toFloat().coerceAtLeast(if (bd.lightDozeMs > 0) 0.5f else 0f)
+            val wAwake = bd.screenOffAwakeSharePct.toFloat().coerceAtLeast(if (bd.screenOffAwakeMs > 0) 0.5f else 0f)
             val wOn = bd.screenOnSharePct.toFloat().coerceAtLeast(0.5f)
             Row(
                 Modifier.fillMaxWidth().height(14.dp).clip(CircleShape),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Box(Modifier.weight(wDeep).height(14.dp).background(tokens.good))
-                Box(Modifier.weight(wAwake).height(14.dp).background(tokens.danger))
+                if (wLight > 0f) Box(Modifier.weight(wLight).height(14.dp).background(tokens.warning))
+                if (wAwake > 0f) Box(Modifier.weight(wAwake).height(14.dp).background(tokens.danger))
                 Box(Modifier.weight(wOn).height(14.dp).background(tokens.infoBlue))
             }
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LegendDot("Deep Sleep ${ForensicsEngine.pctText(bd.deepSleepSharePct)}", tokens.good, Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LegendDot("Deep ${ForensicsEngine.pctText(bd.deepSleepSharePct)}", tokens.good, Modifier.weight(1f))
+                LegendDot("Light ${ForensicsEngine.pctText(bd.lightDozeSharePct)}", tokens.warning, Modifier.weight(1f))
                 LegendDot("Awake ${ForensicsEngine.pctText(bd.screenOffAwakeSharePct)}", tokens.danger, Modifier.weight(1f))
                 LegendDot("Screen ${ForensicsEngine.pctText(bd.screenOnSharePct)}", tokens.infoBlue, Modifier.weight(1f))
+            }
+            diagnosis.mahCalibrationNote?.let { note ->
+                Spacer(Modifier.height(8.dp))
+                StatusPill(note, tokens.infoBlue, MaterialTheme.colorScheme.tertiaryContainer, showDot = false)
             }
             Spacer(Modifier.height(12.dp))
 
@@ -581,7 +588,7 @@ private fun DozeLogCard(
             events.take(25).forEachIndexed { idx, ev ->
                 if (idx > 0) HorizontalDivider(color = tokens.cardBorder.copy(alpha = 0.4f))
                 val evColor = when (ev.eventType) {
-                    "FORCED_DEEP", "ENTER_DEEP" -> tokens.good
+                    "FORCED_DEEP", "ENTER_DEEP", "RE_ENFORCE", "KEEP_FORCED" -> tokens.good
                     "ENTER_LIGHT", "MAINTENANCE" -> tokens.infoBlue
                     "AUTO_CLOSE" -> tokens.amber
                     "EXIT_DOZE", "UNFORCE" -> tokens.warning

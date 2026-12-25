@@ -14,6 +14,12 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and attach (e.g. v1.4.5)'
+        required: true
+        type: string
 
 permissions:
   contents: write       # utworzenie Release
@@ -25,6 +31,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -55,8 +63,10 @@ jobs:
 
       - name: Nazwa pliku i suma kontrolna
         id: apk
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${RELEASE_TAG#v}"
           APK="AritraBatt-$VERSION.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK"
           sha256sum "$APK" > "$APK.sha256"
@@ -70,11 +80,12 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "Release $GITHUB_REF_NAME already exists; uploading release asset."
-            gh release upload "$GITHUB_REF_NAME" \
+          VERSION="${RELEASE_TAG#v}"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; uploading release asset."
+            gh release upload "$RELEASE_TAG" \
               "${{ steps.apk.outputs.file }}" "${{ steps.apk.outputs.file }}.sha256" \
               --clobber
           else
@@ -82,9 +93,8 @@ jobs:
             if [ ! -s notes.md ]; then
               echo "AritraBatt $VERSION" > notes.md
             fi
-                       gh release create "$GITHUB_REF_NAME" \
-              "${{ steps.apk.outputs.file }}" \
-              "${{ steps.apk.outputs.file }}.sha256" \
+            gh release create "$RELEASE_TAG" \
+              "${{ steps.apk.outputs.file }}" "${{ steps.apk.outputs.file }}.sha256" \
               --title "AritraBatt $VERSION" --notes-file notes.md
  
           fi

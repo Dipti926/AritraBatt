@@ -55,8 +55,9 @@ class ForensicsEngineTest {
     fun reconcilesDeepSleepOnVsAwakeOffBreakdown() {
         val bd = ForensicsEngine.breakdown(sampleReport(), designCapacityMah = 6000)
         assertEquals(50.0, bd.deepSleepSharePct, 0.1)
+        assertEquals(10.0, bd.lightDozeSharePct, 0.1)
+        assertEquals(10.0, bd.screenOffAwakeSharePct, 0.1)
         assertEquals(30.0, bd.screenOnSharePct, 0.1)
-        assertEquals(20.0, bd.screenOffAwakeSharePct, 0.1)
         // Screen-off awake drain = 400 - 120 (deep) - 40 (light) = 240 mAh over 1h!
         assertEquals(240.0, bd.screenOffAwakeDrainMah, 0.1)
         assertEquals(24.0, bd.deepSleepMaAvg, 0.1)
