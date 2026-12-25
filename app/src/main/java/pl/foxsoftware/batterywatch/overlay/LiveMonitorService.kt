@@ -210,6 +210,7 @@ class LiveMonitorService : Service() {
             startForeground(NOTIF_ID, initial)
         }
         _running.value = true
+        pl.foxsoftware.batterywatch.doze.EnforceDozeService.onLiveMonitorActive()
         if (intent?.action == ACTION_REFRESH) {
             cachedTopo = null
             lastNotifKey = null
@@ -341,6 +342,7 @@ class LiveMonitorService : Service() {
             .setStyle(Notification.BigTextStyle().bigText(body.ifBlank { title }))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setGroup(GROUP_LIVE)
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())
         if (prefs.showPercentIcon && levelPct in 0..100) {
@@ -361,12 +363,31 @@ class LiveMonitorService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "live_battery_monitor"
-        private const val NOTIF_ID = 205
+        internal const val GROUP_LIVE = "aritrabatt_live"
+        internal const val NOTIF_ID = 205
         private const val ACTION_STOP = "pl.foxsoftware.batterywatch.STOP_LIVE_NOTIF"
         private const val ACTION_REFRESH = "pl.foxsoftware.batterywatch.REFRESH_LIVE_NOTIF"
 
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running.asStateFlow()
+
+        internal fun buildInitialNotification(context: Context): Notification {
+            createChannel(context)
+            val open = PendingIntent.getActivity(
+                context, 10,
+                Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, 0),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            return Notification.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_charging)
+                .setContentTitle("AritraBatt Live Monitor")
+                .setContentText("Starting live battery telemetry…")
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setGroup(GROUP_LIVE)
+                .setContentIntent(open)
+                .build()
+        }
 
         fun createChannel(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java)
@@ -400,6 +421,7 @@ class LiveMonitorService : Service() {
                 context.startService(Intent(context, LiveMonitorService::class.java).setAction(ACTION_STOP))
             }
             _running.value = false
+            pl.foxsoftware.batterywatch.doze.EnforceDozeService.sync(context)
         }
 
         fun refreshNow(context: Context) {

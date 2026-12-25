@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         HistoryWorker.schedule(this)
         ChargingMonitorService.createChannels(this)
+        pl.foxsoftware.batterywatch.doze.DozeNotifier.createChannels(this)
         ChargingTrigger.arm(this)
         Shizuku.addRequestPermissionResultListener(shizukuListener)
         if (savedInstanceState == null) handleIntent(intent)

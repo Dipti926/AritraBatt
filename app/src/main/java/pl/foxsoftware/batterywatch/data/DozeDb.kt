@@ -229,4 +229,19 @@ class DozePrefs(context: Context) {
     var enforceRestrictedOnScreenOff: Boolean
         get() = sp.getBoolean("enforce_restricted_screen_off", true)
         set(v) = sp.edit().putBoolean("enforce_restricted_screen_off", v).apply()
+
+    /** Send a detailed morning overnight drain notification (piggybacks on screen-on / 15m HistoryWorker). */
+    var morningReportEnabled: Boolean
+        get() = sp.getBoolean("morning_report_enabled", true)
+        set(v) = sp.edit().putBoolean("morning_report_enabled", v).apply()
+
+    /** Local YYYY-MM-DD key of the last morning overnight report delivered (prevents duplicates). */
+    var lastMorningReportDay: String
+        get() = sp.getString("last_morning_report_day", "") ?: ""
+        set(v) = sp.edit().putString("last_morning_report_day", v).apply()
+
+    /** Timestamp of last "EnforceDoze was turned off by phone" alert (for 15m rate-limiting). */
+    var dozeOffAlertShownAt: Long
+        get() = sp.getLong("doze_off_alert_at", 0L)
+        set(v) = sp.edit().putLong("doze_off_alert_at", v).apply()
 }

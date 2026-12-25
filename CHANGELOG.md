@@ -5,6 +5,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.70] - 2026-12-25
+
+### Changed
+- **Removed Persistent `EnforceDoze active` Shade Notification**: `EnforceDoze active` no longer occupies the notification shade or bundles/hides the rich **Live Battery Monitor** telemetry notification (eliminating the `2` stack badge on OriginOS 7).
+  - When **Live Running Notification** is enabled, `EnforceDozeService` runs silently inside the same foreground process with zero extra notification, and `LiveMonitorService` uses its own isolated notification group (`aritrabatt_live`).
+  - When **Live Running Notification** is disabled, `EnforceDozeService` runs silently as a Doze-exempted service (cancelling any legacy notification `212` immediately on upgrade).
+  - Cold-boot / background restarts reuse the live notification ID (`205`) or detach cleanly so `EnforceDoze active` never lingers in the shade.
+- **Alert-Only System-Stop Detection (Zero Extra Wakeups)**: Posts a one-shot alert notification (**EnforceDoze was turned off by phone** with a direct **Restore** button) *only* when the OS stops `EnforceDozeService`, clears the app from recents, disables Deep Doze, or revokes Shizuku access—using passive checks inside `onDestroy()`, `onTaskRemoved()`, `onScreenOn()`, and the existing 15-min `HistoryWorker` with a 15-minute cooldown and zero new alarms or polling loops.
+
+### Added
+- **Morning Overnight Battery Drain Report (Zero Extra Wakeups)**: Delivers one rich, expandable summary notification every local morning (`05:00–13:59`, once per day) summarizing:
+  - Sleep window, total duration, battery `%` drop, calibrated `mAh`, `%/h` drain rate, average `mA`, and rating (`Excellent` / `Good` / `Fair` / `High`).
+  - **Deep Doze ON vs Light/Off** duration & percentage breakdown, plus event counts (`forced`, `re-enforced`, `maint.`, `auto-closed`).
+  - Average overnight temperature, captured **wakelocks**, and **background apps** that resisted Doze (with graceful fallback to `HistoryDb` estimates on nights without `DozeDb` sessions).
+  - Piggybacks purely on screen-on and the existing 15-minute `HistoryWorker`—zero new `AlarmManager` timers or wakeups.
+  - Controlled via **Settings → Usage Access & Overnight Drain → Morning Overnight Report** (default ON) with a **Preview Report Now** button.
+
+### Verification
+- All **109 unit tests passing** (including new `OvernightReportTest` covering `DozeDb` breakdown, wakelocks/apps, `HistoryDb` fallback, short-session guard, and morning window).
+- Signed with the **permanent release signing key** (SHA-256 `8b195d9b…0ea5`) so `v1.70` installs smoothly right over `v1.61` with zero uninstall required.
+- Zero `INTERNET` permission — 100% on-device telemetry and math.
+
 ## [1.61] - 2026-12-25
 
 ### Changed

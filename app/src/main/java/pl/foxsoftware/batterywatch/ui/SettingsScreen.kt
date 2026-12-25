@@ -295,7 +295,7 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("Force Deep Doze (EnforceDoze)", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Forces & re-enforces Deep Doze via Shizuku, applies Comatose+ Doze timeouts, self-exempts AritraBatt from OEM kills, and logs wake breakers.",
+                        "Forces & re-enforces Deep Doze via Shizuku and self-exempts AritraBatt from OEM kills. Runs silently with no shade notification — alerts only if the phone stops it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -535,6 +535,22 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                     Text("Records drain automatically when screen stays off 3+ hours.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = overnightEnabled, onCheckedChange = vm::setOvernightDetect)
+            }
+            val morningReportOn by vm.morningReportEnabled.collectAsState()
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = tokens.cardBorder)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Morning Overnight Report", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Delivers a detailed morning summary (drain %, mAh, Deep Doze ON/OFF time, wakelocks & background apps) using zero extra wakeups.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = morningReportOn, onCheckedChange = vm::setMorningReportEnabled)
+            }
+            TextButton(onClick = vm::sendMorningReportPreview) {
+                Text("Preview Report Now", color = tokens.amber)
             }
         }
 

@@ -65,6 +65,9 @@ class EnforceDozeService : Service() {
     private var sessionResistingApps = mutableSetOf<String>()
     private var sessionBreakerWakelocks = mutableSetOf<String>()
     private var forcedActive = false
+    private var userStopped = false
+    private var holdingForeground = false
+    private var holdingSharedLive = false
 
     private val lastForegroundSeen = mutableMapOf<String, Long>()
     private var previousRecents: Set<String> = emptySet()
@@ -82,12 +85,16 @@ class EnforceDozeService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeRef = java.lang.ref.WeakReference(this)
         prefs = DozePrefs(this)
         appPrefs = BatteryAppPrefs(this)
         db = DozeDb(this)
         reader = DeviceReader(this)
         names = AppNames(this)
         createChannel(this)
+        DozeNotifier.createChannels(this)
+        // Clear any leftover "EnforceDoze active" notification from older versions immediately.
+        getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
         registerReceiver(
             screenReceiver,
             IntentFilter().apply {
@@ -100,8 +107,10 @@ class EnforceDozeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                userStopped = true
                 screenOffJob?.cancel()
                 autoCloseJob?.cancel()
+                DozeNotifier.clearDozeTurnedOffAlert(this)
                 scope.launch {
                     val wasForced = prefs.forcedActive || forcedActive
                     val hadConstants = prefs.constantsApplied
@@ -116,9 +125,13 @@ class EnforceDozeService : Service() {
                     }
                 }
                 _running.value = false
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                releaseForegroundSafely(removeIfOwn = true)
                 stopSelf()
                 return START_NOT_STICKY
+            }
+            ACTION_RESTORE -> {
+                prefs.enabled = true
+                DozeNotifier.clearDozeTurnedOffAlert(this)
             }
             ACTION_FORCE_NOW -> scope.launch {
                 DozeController.selfExempt(packageName)
@@ -158,18 +171,52 @@ class EnforceDozeService : Service() {
                         prefs.constantsApplied = false
                     }
                     _currentState.value = DozeController.queryState()
+                    DozeNotifier.clearDozeTurnedOffAlert(this@EnforceDozeService)
                 }
             }
         }
+        userStopped = false
         forcedActive = prefs.forcedActive
-        val n = buildNotification(
-            if (prefs.enabled) "EnforceDoze active" else "Auto-Close active",
-            buildStatusText(),
-        )
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIF_ID, n)
+
+        val nm = getSystemService(NotificationManager::class.java)
+        val sharedLiveFgs = intent?.getBooleanExtra(EXTRA_SHARED_LIVE_FGS, false) == true
+        val detachSilently = intent?.getBooleanExtra(EXTRA_DETACH_SILENTLY, false) == true
+        val liveEnabled = pl.foxsoftware.batterywatch.overlay.LiveNotifPrefs(this).enabled
+        val liveRunning = pl.foxsoftware.batterywatch.overlay.LiveMonitorService.running.value
+
+        when {
+            liveEnabled && liveRunning -> {
+                // LiveMonitorService already holds foreground in this process — never show a 2nd notification.
+                releaseForegroundSafely(removeIfOwn = true)
+                nm?.cancel(NOTIF_ID)
+            }
+            liveEnabled && sharedLiveFgs -> {
+                // Cold-boot fallback: reuse LiveMonitorService's exact notification ID (205) so no
+                // "EnforceDoze active" notification ever appears; LiveMonitorService detaches us right after.
+                val liveInit = pl.foxsoftware.batterywatch.overlay.LiveMonitorService.buildInitialNotification(this)
+                startCompatForeground(pl.foxsoftware.batterywatch.overlay.LiveMonitorService.NOTIF_ID, liveInit)
+                holdingForeground = true
+                holdingSharedLive = true
+                nm?.cancel(NOTIF_ID)
+                pl.foxsoftware.batterywatch.overlay.LiveMonitorService.enable(this)
+            }
+            detachSilently -> {
+                // Satisfy Android's startForegroundService() contract when OS blocked plain startService(),
+                // then immediately detach & remove the notification so the shade stays clean.
+                val temp = buildNotification("AritraBatt Doze", "Restoring background automation…")
+                startCompatForeground(NOTIF_ID, temp)
+                holdingForeground = true
+                holdingSharedLive = false
+                releaseForegroundSafely(removeIfOwn = true)
+                nm?.cancel(NOTIF_ID)
+            }
+            else -> {
+                releaseForegroundSafely(removeIfOwn = true)
+                nm?.cancel(NOTIF_ID)
+                if (liveEnabled && !liveRunning) {
+                    pl.foxsoftware.batterywatch.overlay.LiveMonitorService.enable(this)
+                }
+            }
         }
         _running.value = true
 
@@ -182,6 +229,7 @@ class EnforceDozeService : Service() {
                     if (ok) prefs.constantsApplied = true
                 }
                 _currentState.value = DozeController.queryState()
+                DozeNotifier.clearDozeTurnedOffAlert(this@EnforceDozeService)
             }
         }
 
@@ -192,6 +240,26 @@ class EnforceDozeService : Service() {
             startAutoCloseLoop()
         }
         return START_STICKY
+    }
+
+    private fun startCompatForeground(id: Int, notification: Notification) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(id, notification)
+        }
+    }
+
+    private fun releaseForegroundSafely(removeIfOwn: Boolean) {
+        if (!holdingForeground) return
+        val mode = when {
+            holdingSharedLive -> STOP_FOREGROUND_DETACH
+            removeIfOwn -> STOP_FOREGROUND_REMOVE
+            else -> STOP_FOREGROUND_DETACH
+        }
+        runCatching { stopForeground(mode) }
+        holdingForeground = false
+        holdingSharedLive = false
     }
 
     private fun buildStatusText(): String = buildList {
@@ -422,6 +490,9 @@ class EnforceDozeService : Service() {
                     endState.deepState,
                     "Exited $recordedMode (${(endTs - sessionStartTs) / 60_000L}m, −${max(0, sessionStartLevel - live.levelPct)}%)",
                 )
+                checkPassiveHealthAndReport(endState)
+            } else {
+                checkPassiveHealthAndReport(null)
             }
             sessionStartTs = 0L
 
@@ -446,6 +517,26 @@ class EnforceDozeService : Service() {
             }
             startAutoCloseLoop()
         }
+    }
+
+    /** Zero-extra-wakeup health check & morning report delivery (piggybacks directly on screen-on). */
+    private fun checkPassiveHealthAndReport(endState: DeviceIdleSnapshot?) {
+        if (prefs.enabled) {
+            when {
+                !ShizukuShell.hasPermission() -> DozeNotifier.notifyDozeTurnedOff(
+                    this,
+                    "EnforceDoze paused — Shizuku stopped",
+                    "Shizuku permission was lost on this phone. Re-grant access in Settings to resume Deep Doze.",
+                )
+                endState?.deepEnabled == false -> DozeNotifier.notifyDozeTurnedOff(
+                    this,
+                    "EnforceDoze turned off by system",
+                    "Android/OriginOS disabled Deep Doze. Tap Restore to re-enable immediately.",
+                )
+                else -> DozeNotifier.clearDozeTurnedOffAlert(this)
+            }
+        }
+        runCatching { DozeNotifier.maybeSendMorningReport(this) }
     }
 
     /**
@@ -481,7 +572,7 @@ class EnforceDozeService : Service() {
                     var recents: Set<String> = previousRecents
 
                     if (useUsageEvents) {
-                        val events = runCatching { usm!!.queryEvents(lastEventQueryMs, now) }.getOrNull()
+                        val events = runCatching { usm.queryEvents(lastEventQueryMs, now) }.getOrNull()
                         if (events != null) {
                             val ev = android.app.usage.UsageEvents.Event()
                             while (events.hasNextEvent()) {
@@ -565,12 +656,31 @@ class EnforceDozeService : Service() {
             .build()
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (prefs.enabled && !userStopped) {
+            DozeNotifier.notifyDozeTurnedOff(
+                this,
+                "EnforceDoze was turned off by phone",
+                "The app was swiped or cleared by the system. Tap Restore to keep Deep Doze active.",
+            )
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
+        if (prefs.enabled && !userStopped) {
+            DozeNotifier.notifyDozeTurnedOff(
+                this,
+                "EnforceDoze was turned off by phone",
+                "The system stopped background Doze protection. Tap Restore to re-enable.",
+            )
+        }
         runCatching { unregisterReceiver(screenReceiver) }
         screenOffJob?.cancel()
         autoCloseJob?.cancel()
         scope.cancel()
         _running.value = false
+        if (activeRef?.get() === this) activeRef = null
         super.onDestroy()
     }
 
@@ -578,15 +688,32 @@ class EnforceDozeService : Service() {
         private const val CHANNEL_ID = "enforce_doze_engine"
         private const val NOTIF_ID = 212
         private const val ACTION_STOP = "pl.foxsoftware.batterywatch.STOP_ENFORCE_DOZE"
+        internal const val ACTION_RESTORE = "pl.foxsoftware.batterywatch.RESTORE_ENFORCE_DOZE"
         private const val ACTION_FORCE_NOW = "pl.foxsoftware.batterywatch.FORCE_DOZE_NOW"
         private const val ACTION_EXIT_NOW = "pl.foxsoftware.batterywatch.EXIT_DOZE_NOW"
         private const val ACTION_SYNC_CONFIG = "pl.foxsoftware.batterywatch.SYNC_ENFORCE_DOZE_CONFIG"
+        private const val EXTRA_SHARED_LIVE_FGS = "shared_live_fgs"
+        private const val EXTRA_DETACH_SILENTLY = "detach_silently"
+
+        @Volatile
+        private var activeRef: java.lang.ref.WeakReference<EnforceDozeService>? = null
 
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running.asStateFlow()
 
         private val _currentState = MutableStateFlow(DeviceIdleSnapshot())
         val currentState: StateFlow<DeviceIdleSnapshot> = _currentState.asStateFlow()
+
+        /** Called by LiveMonitorService once it owns foreground notification 205. */
+        internal fun onLiveMonitorActive() {
+            val svc = activeRef?.get() ?: return
+            if (svc.holdingSharedLive) {
+                svc.releaseForegroundSafely(removeIfOwn = false)
+            } else if (svc.holdingForeground) {
+                svc.releaseForegroundSafely(removeIfOwn = true)
+            }
+            svc.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
+        }
 
         fun createChannel(context: Context) {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -615,13 +742,43 @@ class EnforceDozeService : Service() {
             }
         }
 
-        fun start(context: Context): Boolean = try {
-            context.startForegroundService(Intent(context, EnforceDozeService::class.java))
-            true
-        } catch (_: ForegroundServiceStartNotAllowedException) {
-            false
-        } catch (_: IllegalStateException) {
-            false
+        /**
+         * Starts EnforceDozeService silently without posting an "EnforceDoze active" shade notification:
+         * - When LiveMonitorService is enabled, runs inside the same foreground process (zero 2nd notification).
+         * - Otherwise uses plain startService(), falling back to instant-detach FGS only if OS blocks it.
+         */
+        fun start(context: Context): Boolean {
+            val liveEnabled = pl.foxsoftware.batterywatch.overlay.LiveNotifPrefs(context).enabled
+            val liveRunning = pl.foxsoftware.batterywatch.overlay.LiveMonitorService.running.value
+            val intent = Intent(context, EnforceDozeService::class.java)
+            if (liveEnabled && liveRunning) {
+                return try {
+                    context.startService(intent)
+                    true
+                } catch (_: IllegalStateException) {
+                    false
+                }
+            }
+            return try {
+                context.startService(intent)
+                true
+            } catch (_: IllegalStateException) {
+                try {
+                    val fgsIntent = Intent(context, EnforceDozeService::class.java).apply {
+                        if (liveEnabled) {
+                            putExtra(EXTRA_SHARED_LIVE_FGS, true)
+                        } else {
+                            putExtra(EXTRA_DETACH_SILENTLY, true)
+                        }
+                    }
+                    context.startForegroundService(fgsIntent)
+                    true
+                } catch (_: ForegroundServiceStartNotAllowedException) {
+                    false
+                } catch (_: IllegalStateException) {
+                    false
+                }
+            }
         }
 
         fun stop(context: Context) {

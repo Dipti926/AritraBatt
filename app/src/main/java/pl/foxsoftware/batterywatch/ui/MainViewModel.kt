@@ -1154,6 +1154,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _enforceRestrictedOnScreenOff = MutableStateFlow(dozePrefs.enforceRestrictedOnScreenOff)
     val enforceRestrictedOnScreenOff: StateFlow<Boolean> = _enforceRestrictedOnScreenOff.asStateFlow()
 
+    private val _morningReportEnabled = MutableStateFlow(dozePrefs.morningReportEnabled)
+    val morningReportEnabled: StateFlow<Boolean> = _morningReportEnabled.asStateFlow()
+
+    fun setMorningReportEnabled(enabled: Boolean) {
+        dozePrefs.morningReportEnabled = enabled
+        _morningReportEnabled.value = enabled
+        _message.value = if (enabled) "Morning overnight report enabled" else "Morning overnight report disabled"
+    }
+
+    fun sendMorningReportPreview() = viewModelScope.launch(Dispatchers.IO) {
+        val posted = pl.foxsoftware.batterywatch.doze.DozeNotifier.maybeSendMorningReport(
+            getApplication(),
+            forcePreview = true,
+        )
+        _message.value = if (posted) {
+            "Sent morning overnight report preview"
+        } else {
+            "No sleep/Doze data recorded yet — try again after a screen-off session"
+        }
+    }
+
     private val _dozeSessions = MutableStateFlow<List<DozeSessionRecord>>(emptyList())
     val dozeSessions: StateFlow<List<DozeSessionRecord>> = _dozeSessions.asStateFlow()
 

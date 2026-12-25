@@ -121,6 +121,23 @@ class HistoryWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             ChargingPrefs(applicationContext).suppressedUntilUnplug = false
             ChargingTrigger.arm(applicationContext)
         }
+        // Passive zero-extra-wakeup checks: restore/alert if EnforceDoze stopped & deliver morning report
+        val dozePrefs = DozePrefs(applicationContext)
+        if (dozePrefs.enabled) {
+            if (!pl.foxsoftware.batterywatch.doze.EnforceDozeService.running.value) {
+                pl.foxsoftware.batterywatch.doze.EnforceDozeService.sync(applicationContext)
+            }
+            if (!ShizukuShell.hasPermission()) {
+                pl.foxsoftware.batterywatch.doze.DozeNotifier.notifyDozeTurnedOff(
+                    applicationContext,
+                    "EnforceDoze paused — Shizuku stopped",
+                    "Shizuku permission was lost on this phone. Re-grant access in Settings to resume Deep Doze.",
+                )
+            }
+        }
+        runCatching {
+            pl.foxsoftware.batterywatch.doze.DozeNotifier.maybeSendMorningReport(applicationContext)
+        }
         return Result.success()
     }
 

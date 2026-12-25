@@ -17,8 +17,8 @@ class BootReceiver : BroadcastReceiver() {
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             HistoryWorker.schedule(context)
             ChargingTrigger.arm(context)
-            EnforceDozeService.sync(context)
             LiveMonitorService.sync(context)
+            EnforceDozeService.sync(context)
         }
     }
 }
