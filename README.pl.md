@@ -40,70 +40,6 @@ język można też wybrać osobno dla aplikacji: Ustawienia → Aplikacje → St
 - Do zbudowania aplikacji: JDK 17+ (np. JDK dołączony do Android Studio) i Android SDK.
 - Opcjonalnie [Shizuku](https://shizuku.rikka.app/) do akcji wymagających uprawnień powłoki.
 
-## Instalacja
-
-### Ze źródeł
-
-```bash
-# JDK z Android Studio (macOS); na innych systemach ustaw własną ścieżkę
-export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-
-./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-./setup_permissions.sh
-```
-
-Zamiast budować samemu, możesz pobrać podpisany plik APK z zakładki [**Releases**](../../releases/latest). Po instalacji i tak trzeba uruchomić `setup_permissions.sh`.
-
-> Pobierz plik **`.apk`** z sekcji *Assets*, a nie „Source code (zip)” – archiwum z kodem nie da się zainstalować.
-> Komunikat **„Błąd podczas analizowania pakietu”** zwykle oznacza Androida starszego niż 12 albo niepełne pobranie pliku.
-> Ostrzeżenie **Play Protect** pojawia się przy każdej aplikacji spoza Sklepu Play; to nie jest wykryte zagrożenie.
-
-Od wersji 1.4.1 pliki APK w Releases budowane są automatycznie przez GitHub Actions z oznaczonego tagu, a do każdego dołączona jest suma SHA-256
-i [poświadczenie pochodzenia](../../attestations). Możesz sprawdzić, że plik powstał z kodu w tym repozytorium:
-
-```bash
-gh attestation verify BatteryWatch-*.apk --repo FoxSoftware-code/BatteryWatch
-```
-
-### Uprawnienia
-
-Dane o baterii są w Androidzie chronione uprawnieniami systemowymi, których zwykła aplikacja nie może dostać.
-Skrypt [`setup_permissions.sh`](setup_permissions.sh) nadaje je jednorazowo przez ADB:
-
-| Uprawnienie | Po co |
-|---|---|
-| `DUMP`, `BATTERY_STATS`, `PACKAGE_USAGE_STATS` | odczyt `dumpsys batterystats` i `cpuinfo` |
-| `WRITE_SECURE_SETTINGS`, `WRITE_SETTINGS` | akcje: jasność, wygaszanie, skanowanie Wi-Fi/BT |
-| `POST_NOTIFICATIONS` | powiadomienia monitora ładowania |
-| `INTERACT_ACROSS_USERS` | nazwy aplikacji z Private Space lub profilu służbowego (opcjonalnie; bez niego widać numery UID) |
-| `SYSTEM_ALERT_WINDOW` | pływająca nakładka (opcjonalnie; aplikacja może też o nie poprosić) |
-| wyjątek z optymalizacji baterii | uruchamianie monitora ładowania z tła po podłączeniu ładowarki |
-
-Uprawnienia przetrwają restart telefonu. Trzeba je nadać ponownie tylko po odinstalowaniu aplikacji.
-
-> **OnePlus / OPPO / realme:** przed uruchomieniem skryptu włącz w Opcjach programisty
-> **„Wyłącz monitorowanie uprawnień”**. Bez tego system odrzuci polecenia ADB.
-> Po nadaniu uprawnień przełącznik można z powrotem wyłączyć.
-
-#### Bez komputera: Shizuku
-
-[Shizuku](https://shizuku.rikka.app/) da się uruchomić na samym telefonie przez **Debugowanie bezprzewodowe**
-(Opcje programisty), bez komputera. Udziel w Shizuku zgody Strażnikowi Baterii i dotknij **„Nadaj przez Shizuku”**
-na banerze „Brakuje uprawnień”: aplikacja wykona przez Shizuku te same polecenia co `setup_permissions.sh`.
-Uprawnienia zostają po wyłączeniu Shizuku i po restarcie. Nawet bez tego, dopóki Shizuku działa, Diagnoza czyta przez
-nie `dumpsys batterystats`, więc działa bez uprawnienia `DUMP`. Uwaga o OnePlus / OPPO / realme powyżej dotyczy też tej drogi.
-
-### Shizuku (opcjonalnie)
-
-Gdy [Shizuku](https://shizuku.rikka.app/) działa, akcje **„Ogranicz w tle”** i **„Zatrzymaj”** wykonują się od razu
-(`appops RUN_ANY_IN_BACKGROUND`, `standby-bucket restricted`, `am force-stop`). Bez Shizuku aplikacja
-otwiera ekran ustawień danej aplikacji, a zmianę trzeba wprowadzić ręcznie.
-
-Shizuku włącza też bieżącą listę **Top procesy** na ekranie Na żywo. Android nie pozwala zwykłym aplikacjom
-odczytać `dumpsys cpuinfo`, nawet z uprawnieniem `DUMP`, więc bez Shizuku ta sekcja pokazuje aplikacje
-według zużycia baterii od ostatniego ładowania.
-
 ## FAQ
 
 **Czym to się różni od Ustawienia → Bateria albo AccuBattery / Battery Guru?**
@@ -124,13 +60,12 @@ Dane systemowe czyta `dumpsys` (`batterystats`, `appops`, `companiondevice`) tyl
 historii co 15 min go nie wywołuje. Zmiany (`appops`, `am set-standby-bucket`, `am force-stop`, ustawienia) wykonują się
 dopiero po Twoim kliknięciu i potwierdzeniu. Z Shizuku polecenia działają jako użytkownik shell, który ma dostęp do sieci,
 więc tam gwarancją jest sam kod: stała lista poleceń, bez dowolnych danych wejściowych.
-APK z Releases da się zweryfikować (patrz [Instalacja](#ze-źródeł)). Przegląd kodu przez AI to pomoc, a nie dowód –
-model można zmanipulować tekstem w samym repozytorium.
+APK z Releases da się zweryfikować po sumie SHA-256 i poświadczeniu pochodzenia. Przegląd kodu przez AI to pomoc,
+a nie dowód – model można zmanipulować tekstem w samym repozytorium.
 
 **Na moim Samsungu / Pixelu / Xiaomi nic się nie wyświetla.**
-Najczęściej brakuje uprawnień – uruchom `setup_permissions.sh` (sekcja [Uprawnienia](#uprawnienia)) albo, bez komputera,
-uruchom Shizuku i dotknij „Nadaj przez Shizuku” (sekcja [Bez komputera](#bez-komputera-shizuku)). Aplikacja była
-testowana głównie na OnePlus; jeśli po nadaniu uprawnień czegoś dalej brakuje, [zgłoś to](../../issues) z modelem i wersją Androida.
+Najczęściej brakuje uprawnień. Aplikacja była testowana głównie na OnePlus; jeśli po nadaniu uprawnień czegoś
+dalej brakuje, [zgłoś to](../../issues) z modelem i wersją Androida.
 
 **Jak aplikacja wykrywa np. latarkę włączoną w kieszeni?**
 `batterystats` liczy czas działania latarki przy zgaszonym ekranie. Gdy przekracza próg, Diagnoza pokazuje ustalenie
@@ -144,29 +79,6 @@ wybudzenia i czasy pracy to liczniki zdarzeń. Pomysły na lepsze szacowanie poj
 **Czy będzie w Sklepie Play / F-Droid / na iOS?**
 F-Droid jest w toku. Sklep Play: aplikacja opiera się na uprawnieniach nadawanych przez ADB, których sklep nie nada,
 więc większość funkcji i tak by stamtąd nie działała. iOS nie udostępnia aplikacjom danych tego typu, więc wersji na iPhone'a nie będzie.
-
-## Struktura projektu
-
-```
-app/src/main/java/pl/foxsoftware/batterywatch/
-├── data/       odczyt urządzenia, parsery dumpsys, bazy historii i sesji ładowania
-├── domain/     reguły diagnozy (FindingsEngine), analiza ładowania, wykonywanie i cofanie akcji
-├── charging/   usługa monitora ładowania i jej automatyczne uruchamianie
-└── ui/         ekrany Jetpack Compose i ViewModel
-```
-
-## Testy
-
-```bash
-./gradlew testDebugUnitTest
-```
-
-Parser i reguły diagnozy są sprawdzane na prawdziwym, **zanonimizowanym** zrzucie `batterystats`
-z OnePlus CPH2609 ([`app/src/test/resources`](app/src/test/resources)). Adresy e-mail i nazwy
-aplikacji firm trzecich zostały w nim zastąpione wartościami `example.com` i `com.example.appNN`.
-
-Jeśli chcesz dodać zrzut z własnego telefonu (`adb shell dumpsys batterystats > dump.txt`),
-przed publikacją usuń z niego adresy e-mail i listę zainstalowanych aplikacji.
 
 ## Bezpieczeństwo
 
