@@ -40,99 +40,6 @@ turns it into a readable diagnosis and suggests concrete fixes. Every fix can be
 - A computer with [ADB](https://developer.android.com/tools/adb), and USB or wireless debugging enabled on the phone.
 - Optional: [Shizuku](https://shizuku.rikka.app/) for actions that need shell privileges.
 
-## Installation
-
-### Download
-
-Get the signed APK from [**Releases**](../../releases/latest), install it, then grant the permissions (see below).
-
-> Download the **`.apk`** file from *Assets*, not "Source code (zip)"; the source archive can't be installed.
-> **"There was a problem parsing the package"** usually means Android older than 12 or an incomplete download.
-> The **Play Protect** warning appears for every app installed outside the Play Store; it is not a detected threat.
-
-From version 1.4.1 on, Release APKs are built by GitHub Actions from a tagged commit and come with a SHA-256 checksum and a
-[build provenance attestation](../../attestations). You can check that a file was built from this repository:
-
-```bash
-gh attestation verify BatteryWatch-*.apk --repo FoxSoftware-code/BatteryWatch
-```
-
-### Build from source
-
-```bash
-# JDK 17+ (e.g. the one bundled with Android Studio) and the Android SDK
-export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-
-./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-### Grant permissions
-
-```bash
-./setup_permissions.sh
-```
-
-Battery data on Android is protected by system permissions that a normal app cannot request.
-[`setup_permissions.sh`](setup_permissions.sh) grants them once over ADB:
-
-| Permission | Why |
-|---|---|
-| `DUMP`, `BATTERY_STATS`, `PACKAGE_USAGE_STATS` | read `dumpsys batterystats` and `cpuinfo` |
-| `WRITE_SECURE_SETTINGS`, `WRITE_SETTINGS` | actions: brightness, screen timeout, Wi-Fi/BT scanning |
-| `POST_NOTIFICATIONS` | charging monitor notifications |
-| `INTERACT_ACROSS_USERS` | names of apps in Private Space or a work profile (optional; without it they show as UID numbers) |
-| `SYSTEM_ALERT_WINDOW` | floating overlay (optional; the app can also ask for it) |
-| battery optimization exemption | start the charging monitor from the background when a charger is connected |
-
-The permissions survive reboots. You only need to grant them again after uninstalling the app.
-
-> **OnePlus / OPPO / realme:** before running the script, enable
-> **"Disable permission monitoring"** in Developer options. Without it the system rejects the ADB commands.
-> You can turn the switch back off afterwards.
-
-#### Without a computer: Shizuku
-
-[Shizuku](https://shizuku.rikka.app/) can be started on the phone itself through **Wireless debugging**
-(Developer options), no computer needed. Allow BatteryWatch access in Shizuku, then tap **"Grant via Shizuku"** on the
-"Missing permissions" banner: the app runs the same commands as `setup_permissions.sh` through Shizuku. The permissions
-stay after Shizuku is stopped and after a reboot. Even before that, while Shizuku is running, Diagnosis reads
-`dumpsys batterystats` through it, so it works without the `DUMP` permission. The OnePlus / OPPO / realme note
-above applies here as well.
-
-### Shizuku (optional)
-
-When [Shizuku](https://shizuku.rikka.app/) is running, **"Restrict in background"** and **"Force stop"** run directly
-(`appops RUN_ANY_IN_BACKGROUND`, `standby-bucket restricted`, `am force-stop`). Without Shizuku the app
-opens that app's settings page and you make the change yourself.
-
-Shizuku also enables the live **Top processes** list on the Live screen. Android doesn't let regular apps read
-`dumpsys cpuinfo`, even with the `DUMP` permission, so without Shizuku that section shows apps by battery use
-since the last charge instead.
-
-## Project structure
-
-```
-app/src/main/java/pl/foxsoftware/batterywatch/
-├── data/       device readers, dumpsys parsers, history and charging session databases
-├── domain/     diagnosis rules (FindingsEngine), charging analysis, applying and undoing actions
-├── charging/   charging monitor service and its automatic start
-└── ui/         Jetpack Compose screens and the ViewModel
-```
-
-## Tests
-
-```bash
-./gradlew testDebugUnitTest
-```
-
-The parser and diagnosis rules are tested against a real, **anonymized** `batterystats` dump
-from a OnePlus CPH2609 ([`app/src/test/resources`](app/src/test/resources)). Email addresses and
-third-party app names were replaced with `example.com` and `com.example.appNN`.
-
-To add a dump from your own phone (`adb shell dumpsys batterystats > dump.txt`), remove email
-addresses and the list of installed apps before sharing it.
-
 ## Contributing
 
 Contributions are welcome, especially:
@@ -165,13 +72,12 @@ System data is read with `dumpsys` (`batterystats`, `appops`, `companiondevice`)
 15-minute history sample doesn't call it. Changes (`appops`, `am set-standby-bucket`, `am force-stop`, settings) run
 only after you tap and confirm. With Shizuku, commands run as the shell user, which does have network access, so
 there the guarantee is the code itself: a fixed list of commands, no arbitrary input.
-Release APKs can be verified (see [Download](#download)). An AI code review helps but proves nothing: a model can be
-manipulated by text inside the repository itself.
+Release APKs can be verified by their published SHA-256 checksums and attestations. An AI code review helps but proves nothing:
+a model can be manipulated by text inside the repository itself.
 
 **Nothing shows up on my Samsung / Pixel / Xiaomi.**
-Usually the permissions are missing: run `setup_permissions.sh` (see [Grant permissions](#grant-permissions)), or,
-without a computer, start Shizuku and tap "Grant via Shizuku" (see [Without a computer](#without-a-computer-shizuku)). The app was
-mostly tested on OnePlus; if something is still missing after granting them, [report it](../../issues) with your model and Android version.
+Usually the permissions are missing. The app was mostly tested on OnePlus; if something is still missing after
+granting them, [report it](../../issues) with your model and Android version.
 
 **How does it detect, say, a flashlight turned on in a pocket?**
 `batterystats` counts flashlight time with the screen off. Above a threshold, Diagnosis shows a "flashlight with screen
