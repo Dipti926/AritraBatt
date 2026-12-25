@@ -95,3 +95,7 @@ bo zawiera on dane osobowe.
 ## Licencja
 
 [MIT](LICENSE)
+
+## Współtwórcy
+
+- [Dipti926](https://github.com/Dipti926)
