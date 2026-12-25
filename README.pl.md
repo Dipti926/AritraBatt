@@ -3,7 +3,7 @@
 🇬🇧 [English](README.md) · 🇵🇱 Polski
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
-![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
+![Android 15+](https://img.shields.io/badge/Android-15%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
 [![Licencja: MIT](https://img.shields.io/badge/licencja-MIT-blue)](LICENSE)
 
@@ -35,7 +35,7 @@ język można też wybrać osobno dla aplikacji: Ustawienia → Aplikacje → St
 
 ## Wymagania
 
-- Android 12 (API 31) lub nowszy. Aplikacja była rozwijana i testowana na **OnePlus CPH2609 z Androidem 16**. Na innych telefonach część danych może być niedostępna albo mieć inny format.
+- Android 15 (API 35) lub nowszy. Aplikacja była rozwijana i testowana na **iQOO 13 z Androidem 17**. Na innych telefonach część danych może być niedostępna albo mieć inny format.
 - Komputer z [ADB](https://developer.android.com/tools/adb) i włączonym debugowaniem USB lub bezprzewodowym w telefonie.
 - Do zbudowania aplikacji: JDK 17+ (np. JDK dołączony do Android Studio) i Android SDK.
 - Opcjonalnie [Shizuku](https://shizuku.rikka.app/) do akcji wymagających uprawnień powłoki.
