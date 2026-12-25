@@ -40,18 +40,6 @@ turns it into a readable diagnosis and suggests concrete fixes. Every fix can be
 - A computer with [ADB](https://developer.android.com/tools/adb), and USB or wireless debugging enabled on the phone.
 - Optional: [Shizuku](https://shizuku.rikka.app/) for actions that need shell privileges.
 
-## Contributing
-
-Contributions are welcome, especially:
-
-- **Testing on other phones** (Samsung, Pixel, Xiaomi…) and reporting what's missing
-- **Translations** into other languages: copy [`res/values/strings.xml`](app/src/main/res/values/strings.xml) to `res/values-xx/` and add the language to [`locales_config.xml`](app/src/main/res/xml/locales_config.xml). `TranslationsTest` checks that every language has the same keys and format arguments
-- New diagnosis rules in [`FindingsEngine`](app/src/main/java/pl/foxsoftware/batterywatch/domain/FindingsEngine.kt)
-
-Look for issues labeled [`good first issue`](../../issues?q=is%3Aopen+label%3A%22good+first+issue%22),
-or ask in [Discussions](../../discussions). When reporting a bug, include your phone model, Android
-version and what doesn't show up. Don't paste a full `batterystats` dump, because it contains personal data.
-
 ## FAQ
 
 **How is this different from Settings → Battery, AccuBattery or Battery Guru?**
@@ -91,13 +79,3 @@ wakelocks, wakeups and run times are event counters. Ideas for a better capacity
 **Will it be on Google Play / F-Droid / iOS?**
 F-Droid is in progress. Google Play: the app relies on permissions granted over ADB, which the Store can't grant, so
 most of it wouldn't work from there anyway. iOS doesn't give apps this kind of data, so there won't be an iPhone version.
-
-## Security
-
-- The app doesn't connect to the internet and doesn't send any data.
-- Every settings change asks for confirmation and stores the previous value, so you can undo it from the app.
-- The ADB permissions are powerful (`WRITE_SECURE_SETTINGS`, `DUMP`). Only install APKs built from this source, or Release APKs (1.4.1+) verified with `gh attestation verify`.
-
-## License
-
-[MIT](LICENSE)
