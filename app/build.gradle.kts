@@ -33,6 +33,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // When keystore.properties is present, sign debug APKs with the same persistent key
+            // so switching between local/Drive builds and GitHub Releases never requires uninstalling.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
