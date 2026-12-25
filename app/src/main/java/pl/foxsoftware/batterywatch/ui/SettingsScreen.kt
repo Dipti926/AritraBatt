@@ -295,8 +295,13 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("Force Deep Doze (EnforceDoze)", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Forces & re-enforces Deep Doze via Shizuku and self-exempts AritraBatt from OEM kills. Runs silently with no shade notification — alerts only if the phone stops it.",
+                        "Forces & re-enforces Deep Doze via Shizuku and survives clearing from Recents (auto-recovery + self-exemption). Runs silently with no shade notification — alerts only if recovery fails.",
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        "Tip for OriginOS/Vivo: lock AritraBatt in Recents or keep Live Running Notification ON for maximum persistence.",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

@@ -67,6 +67,7 @@ object DozeConstantsProfile {
         "light_idle_factor" to "2.0",
         "light_idle_maintenance_min_budget" to "30000",
         "light_idle_maintenance_max_budget" to "60000",
+        "quick_doze_delay_to" to "0",
     )
 
     fun settingsGlobalString(): String =
@@ -204,6 +205,17 @@ object DozeParser {
         else -> 30 * 60_000L
     }
 
+    /**
+     * Exponential backoff for one-shot service recovery after Recents swipes / OEM kills.
+     * Prevents a hostile ROM from ever causing a battery-draining restart loop.
+     */
+    fun recoveryDelayMs(rapidKillCount: Int): Long = when {
+        rapidKillCount <= 0 -> 2_000L
+        rapidKillCount == 1 -> 10_000L
+        rapidKillCount == 2 -> 30_000L
+        else -> 60_000L
+    }
+
     /** Builds a batched shell command to force-stop multiple packages in one shell invocation. */
     fun buildBatchForceStopCommand(packages: Collection<String>): String =
         packages.distinct().joinToString("; ") { "am force-stop ${AppControlCodec.quote(it)}" }
@@ -237,11 +249,29 @@ object DozeParser {
 object DozeController {
 
     private const val AUTO_CLOSE_DELIM = "__ARITRABATT_RECENTS__"
+    private const val RESTRICTED_CACHE_TTL_MS = 10 * 60_000L
+    private const val AWK_FILTER_POWER =
+        "dumpsys power | awk '/^Wake Locks: size=/{f=1;print;next} f && (/^\$/ || /^Suspend Blockers/ || /^Display Power/){exit} f{print}'"
+    private const val AWK_FILTER_IDLE =
+        "dumpsys deviceidle | awk '/^(Settings:|Whitelist user apps:)/{f=1;print;next} /^[ ]*(inactive_to|sensing_to|locating_to)=/{print;next} /m(Deep|Light)?State=|mForceIdle=|mMotionEnabled=|mDeepEnabled=/{f=0;print;next} f && (/^\$/ || /^Whitelist/ || /=/){f=0;next} f{print}'"
+
+    @Volatile private var cachedRestricted: Set<String> = emptySet()
+    @Volatile private var cachedRestrictedAtMs: Long = 0L
+
+    fun invalidateRestrictedCache() {
+        cachedRestrictedAtMs = 0L
+    }
 
     suspend fun queryState(): DeviceIdleSnapshot = withContext(Dispatchers.IO) {
         if (!ShizukuShell.hasPermission()) return@withContext DeviceIdleSnapshot()
         try {
-            DozeParser.parseDeviceIdle(ShizukuShell.capture("dumpsys deviceidle").stdout)
+            val filtered = ShizukuShell.capture(AWK_FILTER_IDLE).stdout
+            val parsed = if (filtered.contains("State=")) {
+                DozeParser.parseDeviceIdle(filtered)
+            } else {
+                DozeParser.parseDeviceIdle(ShizukuShell.capture("dumpsys deviceidle").stdout)
+            }
+            parsed
         } catch (_: Throwable) {
             DeviceIdleSnapshot()
         }
@@ -250,7 +280,8 @@ object DozeController {
     suspend fun queryActiveWakelocks(): List<ActiveWakelockSummary> = withContext(Dispatchers.IO) {
         if (!ShizukuShell.hasPermission()) return@withContext emptyList()
         try {
-            DozeParser.parseActiveWakelocks(ShizukuShell.capture("dumpsys power").stdout)
+            val out = ShizukuShell.capture(AWK_FILTER_POWER).stdout
+            DozeParser.parseActiveWakelocks(out)
         } catch (_: Throwable) {
             emptyList()
         }
@@ -297,11 +328,18 @@ object DozeController {
 
     suspend fun queryManuallyRestrictedPackages(userId: Int = 0): Set<String> = withContext(Dispatchers.IO) {
         if (!ShizukuShell.hasPermission()) return@withContext emptySet()
+        val now = System.currentTimeMillis()
+        if (cachedRestrictedAtMs > 0L && now - cachedRestrictedAtMs < RESTRICTED_CACHE_TTL_MS) {
+            return@withContext cachedRestricted
+        }
         try {
             val out = ShizukuShell.capture("dumpsys appops --op RUN_ANY_IN_BACKGROUND").stdout
-            pl.foxsoftware.batterywatch.data.RestrictedAppsParser.parse(out, userId)
+            pl.foxsoftware.batterywatch.data.RestrictedAppsParser.parse(out, userId).also {
+                cachedRestricted = it
+                cachedRestrictedAtMs = now
+            }
         } catch (_: Throwable) {
-            emptySet()
+            cachedRestricted
         }
     }
 
@@ -312,11 +350,19 @@ object DozeController {
         runCatching {
             ShizukuShell.run(
                 "dumpsys deviceidle whitelist +$p; " +
+                    "cmd appops set $p RUN_IN_BACKGROUND allow; " +
                     "cmd appops set $p RUN_ANY_IN_BACKGROUND allow; " +
+                    "cmd appops set $p START_FOREGROUND allow; " +
                     "cmd appops set $p WAKE_LOCK allow; " +
                     "am set-standby-bucket $p active",
             )
         }
+    }
+
+    /** Re-enables motion sensors if a previous process kill left mMotionEnabled=false while unlocked. */
+    suspend fun reenableMotionSensors() = withContext(Dispatchers.IO) {
+        if (!ShizukuShell.hasPermission()) return@withContext
+        runCatching { ShizukuShell.run("dumpsys deviceidle enable motion") }
     }
 
     /** Applies version-aware Doze constants (Comatose+ strategy) and verifies via `dumpsys deviceidle`. */

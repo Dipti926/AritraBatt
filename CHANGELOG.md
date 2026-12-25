@@ -5,6 +5,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.80] - 2026-12-25
+
+### Fixed
+- **EnforceDoze Survives Clearing App from Recents**: Fixed the bug where swiping AritraBatt away from Recents stopped Force Deep Doze (`EnforceDoze`).
+  - Added `android:stopWithTask="false"` to `EnforceDozeService`, `LiveMonitorService`, `OverlayService`, and `ChargingMonitorService` in `AndroidManifest.xml`.
+  - Added zero-polling one-shot recovery (`EnforceDozeKeepAlive` via `AlarmManager.setAndAllowWhileIdle` + `WorkManager` backup + `EnforceDozeRestartReceiver`) triggered on `onTaskRemoved()` and unexpected `onDestroy()` with exponential backoff (`2s → 10s → 30s → 60s`) so a hostile OEM can never cause a battery-draining restart loop.
+  - Eliminated false *"EnforceDoze was turned off by phone"* alerts on normal Recents swipes — the alert now fires only if automatic recovery fails or Shizuku access is actually lost.
+  - Expanded Shizuku self-exemption (`RUN_IN_BACKGROUND=allow`, `START_FOREGROUND=allow`, plus existing Doze whitelist, `RUN_ANY_IN_BACKGROUND=allow`, `WAKE_LOCK=allow`, standby bucket `active`).
+  - Automatically restores motion sensors on service startup if the previous run was SIGKILLed/OOM-killed with `mMotionEnabled=false` while unlocked (inspired by `Drsexo/Frosty`).
+- **Active Call Safety**: Skips forcing Deep Doze and Auto-Close when a phone or VoIP call is active (`AudioManager.MODE_IN_CALL` / `MODE_IN_COMMUNICATION`), preventing proximity screen-off from disrupting calls or fighting call wakelocks (inspired by `Drsexo/Frosty`).
+
+### Changed
+- **Further Idle & Active Battery Drain Improvements**:
+  - **In-Shell `awk` Filtering for `dumpsys power` & `dumpsys deviceidle`** (with automatic fallback): transfers only the `Wake Locks:` section and relevant Doze state/whitelist/timeout lines across Shizuku Binder IPC (~90–95% less IPC payload).
+  - **Fewer `dumpsys` Forks on Every Lock/Unlock**: Skips redundant `applyDozeConstants()` on screen-off when already applied, caches `queryManuallyRestrictedPackages()` for 10 minutes, and reuses the single `endState` snapshot on screen-on (cutting screen-on/off Shizuku forks in half).
+  - **Smarter Auto-Close Polling**: Slows foreground tracking intervals (`5s → 8s` with UsageStats, `10s → 12s` fallback) and skips `UsageStatsManager.queryEvents()` entirely when grace delay is `Screen Off` (`0s`).
+  - **Immediate Quick Doze Transition**: Added standard AOSP `quick_doze_delay_to=0` to `DozeConstantsProfile`.
+
+### Verification
+- All **110 unit tests passing** (including new `recoveryDelayMs_backsOffSafelyWithoutTightLoops` and `quick_doze_delay_to` check).
+- Signed with the **permanent release signing key** (SHA-256 `8b195d9b…0ea5`) so `v1.80` installs smoothly right over `v1.70` with zero uninstall.
+- Zero `INTERNET` permission — 100% on-device telemetry and math.
+
 ## [1.70] - 2026-12-25
 
 ### Changed

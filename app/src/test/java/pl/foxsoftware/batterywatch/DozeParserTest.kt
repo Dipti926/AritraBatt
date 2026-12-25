@@ -155,4 +155,15 @@ class DozeParserTest {
         assertEquals(1_800_000L, DozeParser.nextWatchdogDelayMs(3))
         assertEquals(1_800_000L, DozeParser.nextWatchdogDelayMs(10))
     }
+
+    @Test
+    fun recoveryDelayMs_backsOffSafelyWithoutTightLoops() {
+        assertEquals(2_000L, DozeParser.recoveryDelayMs(0))
+        assertEquals(2_000L, DozeParser.recoveryDelayMs(-1))
+        assertEquals(10_000L, DozeParser.recoveryDelayMs(1))
+        assertEquals(30_000L, DozeParser.recoveryDelayMs(2))
+        assertEquals(60_000L, DozeParser.recoveryDelayMs(3))
+        assertEquals(60_000L, DozeParser.recoveryDelayMs(20))
+        assertEquals("0", pl.foxsoftware.batterywatch.domain.DozeConstantsProfile.EXTREME_ENTRIES["quick_doze_delay_to"])
+    }
 }

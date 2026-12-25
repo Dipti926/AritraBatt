@@ -93,6 +93,8 @@ class EnforceDozeService : Service() {
         names = AppNames(this)
         createChannel(this)
         DozeNotifier.createChannels(this)
+        EnforceDozeKeepAlive.cancel(this)
+        prefs.lastServiceStartTs = System.currentTimeMillis()
         // Clear any leftover "EnforceDoze active" notification from older versions immediately.
         getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
         registerReceiver(
@@ -110,6 +112,8 @@ class EnforceDozeService : Service() {
                 userStopped = true
                 screenOffJob?.cancel()
                 autoCloseJob?.cancel()
+                EnforceDozeKeepAlive.cancel(this)
+                prefs.rapidKillCount = 0
                 DozeNotifier.clearDozeTurnedOffAlert(this)
                 scope.launch {
                     val wasForced = prefs.forcedActive || forcedActive
@@ -131,6 +135,7 @@ class EnforceDozeService : Service() {
             }
             ACTION_RESTORE -> {
                 prefs.enabled = true
+                prefs.rapidKillCount = 0
                 DozeNotifier.clearDozeTurnedOffAlert(this)
             }
             ACTION_FORCE_NOW -> scope.launch {
@@ -220,7 +225,11 @@ class EnforceDozeService : Service() {
         }
         _running.value = true
 
-        // Self-exempt on startup (burakgon/stop pattern) and ensure tuned constants stay applied
+        val pm = getSystemService(PowerManager::class.java)
+        val screenInteractive = pm?.isInteractive == true
+
+        // Self-exempt on startup (burakgon/stop pattern), keep tuned constants applied,
+        // and recover motion sensors if a previous kill left them disabled while unlocked.
         scope.launch {
             if (ShizukuShell.hasPermission()) {
                 DozeController.selfExempt(packageName)
@@ -228,13 +237,16 @@ class EnforceDozeService : Service() {
                     val ok = DozeController.applyDozeConstants()
                     if (ok) prefs.constantsApplied = true
                 }
-                _currentState.value = DozeController.queryState()
+                val snap = DozeController.queryState()
+                _currentState.value = snap
+                if (screenInteractive && !prefs.keepForcedOnUnlock && !forcedActive && snap.motionEnabled == false) {
+                    DozeController.reenableMotionSensors()
+                }
                 DozeNotifier.clearDozeTurnedOffAlert(this@EnforceDozeService)
             }
         }
 
-        val pm = getSystemService(PowerManager::class.java)
-        if (pm?.isInteractive == false) {
+        if (!screenInteractive && pm != null) {
             if (prefs.enabled && screenOffJob?.isActive != true) onScreenOff()
         } else {
             startAutoCloseLoop()
@@ -271,10 +283,19 @@ class EnforceDozeService : Service() {
         if (prefs.autoCloseEnabled) add("Auto-Close (${prefs.autoClosePackages.size} apps)")
     }.joinToString(" · ").ifEmpty { "Monitoring idle & background state" }
 
+    private fun isInActiveCall(): Boolean {
+        val am = getSystemService(android.media.AudioManager::class.java) ?: return false
+        return am.mode == android.media.AudioManager.MODE_IN_CALL ||
+            am.mode == android.media.AudioManager.MODE_IN_COMMUNICATION
+    }
+
     private fun onScreenOff() {
         autoCloseJob?.cancel()
         autoCloseJob = null
         screenOffJob?.cancel()
+        if (System.currentTimeMillis() - prefs.lastServiceStartTs >= 2 * 60_000L && prefs.rapidKillCount > 0) {
+            prefs.rapidKillCount = 0
+        }
 
         val live = reader.live()
         sessionStartTs = System.currentTimeMillis()
@@ -288,6 +309,11 @@ class EnforceDozeService : Service() {
 
         screenOffJob = scope.launch {
             val pm = getSystemService(PowerManager::class.java)
+            // Never force-stop apps or kill motion/Doze while a phone or VoIP call is active (Drsexo/Frosty pattern).
+            if (isInActiveCall()) {
+                db.logEvent("SKIP_CALL", "IN_CALL", "Skipped Deep Doze & Auto-Close during active call")
+                return@launch
+            }
             if (ShizukuShell.hasPermission()) {
                 val userId = android.os.Process.myUid() / 100_000
                 val restrictedTargets = if (prefs.enforceRestrictedOnScreenOff) {
@@ -335,7 +361,7 @@ class EnforceDozeService : Service() {
             // Brief settle when immediate (0s) so DeviceIdleController finishes processing SCREEN_OFF
             val delayMs = if (prefs.delaySeconds > 0) prefs.delaySeconds * 1000L else 600L
             delay(delayMs)
-            if (!isActive || pm?.isInteractive == true) return@launch
+            if (!isActive || pm?.isInteractive == true || isInActiveCall()) return@launch
 
             // Snapshot any apps/wakelocks currently refusing to sleep before forcing Deep Doze
             val preLocks = DozeController.queryActiveWakelocks()
@@ -350,13 +376,15 @@ class EnforceDozeService : Service() {
             val preSnap = DozeController.queryState()
             preSnap.whitelistUserApps.forEach { sessionResistingApps += "$it (exempt)" }
 
+            // Avoid redundant applyDozeConstants() + extra dumpsys verify when already applied.
+            val needTune = prefs.tuneDozeConstants && (!prefs.constantsApplied || !preSnap.tunedConstantsActive)
             val after = DozeController.forceDeepDoze(
                 disableMotion = prefs.disableMotion,
-                tuneConstants = prefs.tuneDozeConstants,
+                tuneConstants = needTune,
             )
             forcedActive = true
             prefs.forcedActive = true
-            if (prefs.tuneDozeConstants) prefs.constantsApplied = true
+            if (needTune) prefs.constantsApplied = true
             _currentState.value = after
             sessionMode = when {
                 after.isDeepDoze -> "FORCED_DEEP"
@@ -432,8 +460,9 @@ class EnforceDozeService : Service() {
         scope.launch {
             val endTs = System.currentTimeMillis()
             val live = reader.live()
+            var observedEndState: DeviceIdleSnapshot? = null
             if (sessionStartTs > 0L && (endTs - sessionStartTs) >= 15_000L) {
-                val endState = DozeController.queryState()
+                val endState = DozeController.queryState().also { observedEndState = it }
                 val endLocks = DozeController.queryActiveWakelocks()
                 endLocks.take(6).forEach { wl ->
                     sessionBreakerWakelocks += "${wl.tag} (${wl.durationText})"
@@ -498,7 +527,8 @@ class EnforceDozeService : Service() {
 
             val shouldUnforce = !prefs.keepForcedOnUnlock && (
                 forcedActive || prefs.forcedActive ||
-                    (prefs.enabled && ShizukuShell.hasPermission() && DozeController.queryState().forceIdle)
+                    (prefs.enabled && ShizukuShell.hasPermission() &&
+                        (observedEndState ?: DozeController.queryState().also { observedEndState = it }).forceIdle)
                 )
             if (shouldUnforce) {
                 // Keep Comatose+ Doze constants applied while EnforceDoze toggle remains ON!
@@ -512,7 +542,7 @@ class EnforceDozeService : Service() {
                 _currentState.value = restored
                 db.logEvent("UNFORCE", restored.deepState, "Screen on: paused idle lock (EnforceDoze stays armed)")
             } else if (prefs.keepForcedOnUnlock && (forcedActive || prefs.forcedActive)) {
-                _currentState.value = DozeController.queryState()
+                _currentState.value = observedEndState ?: DozeController.queryState()
                 db.logEvent("KEEP_FORCED", _currentState.value.deepState, "Kept Forced Deep Doze locked across unlock")
             }
             startAutoCloseLoop()
@@ -562,16 +592,22 @@ class EnforceDozeService : Service() {
                 if (targets.isEmpty()) break
                 if (ShizukuShell.hasPermission()) {
                     val now = System.currentTimeMillis()
-                    if (usm != null && (cachedUsageOpAtMs == 0L || now - cachedUsageOpAtMs >= 60_000L)) {
+                    val graceMs = prefs.autoCloseDelaySeconds * 1000L
+                    if (graceMs > 0L && usm != null && (cachedUsageOpAtMs == 0L || now - cachedUsageOpAtMs >= 60_000L)) {
                         cachedUsageOp = reader.permissions().usageOpAllowed
                         cachedUsageOpAtMs = now
                     }
-                    val useUsageEvents = usm != null && cachedUsageOp
+                    val useUsageEvents = graceMs > 0L && usm != null && cachedUsageOp
                     var fg: String? = lastFg
                     var recentsChecked = false
                     var recents: Set<String> = previousRecents
 
-                    if (useUsageEvents) {
+                    if (graceMs == 0L) {
+                        // Screen-Off / Recents-only mode: skip foreground queries completely.
+                        recents = DozeController.queryRecentsPackages()
+                        lastRecentsCheckMs = now
+                        recentsChecked = true
+                    } else if (useUsageEvents) {
                         val events = runCatching { usm.queryEvents(lastEventQueryMs, now) }.getOrNull()
                         if (events != null) {
                             val ev = android.app.usage.UsageEvents.Event()
@@ -618,7 +654,6 @@ class EnforceDozeService : Service() {
                     }
 
                     // 2. Left foreground past grace delay (when delay > 0)
-                    val graceMs = prefs.autoCloseDelaySeconds * 1000L
                     if (graceMs > 0 && fg != null) {
                         val expired = targets.filter { pkg ->
                             pkg != fg && !AppControlCodec.isProtected(pkg, packageName) &&
@@ -632,7 +667,13 @@ class EnforceDozeService : Service() {
                             }
                         }
                     }
-                    delay(if (useUsageEvents) 5_000L else 10_000L)
+                    delay(
+                        when {
+                            graceMs == 0L -> 15_000L
+                            useUsageEvents -> 8_000L
+                            else -> 12_000L
+                        },
+                    )
                 } else {
                     delay(15_000L)
                 }
@@ -657,23 +698,17 @@ class EnforceDozeService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (prefs.enabled && !userStopped) {
-            DozeNotifier.notifyDozeTurnedOff(
-                this,
-                "EnforceDoze was turned off by phone",
-                "The app was swiped or cleared by the system. Tap Restore to keep Deep Doze active.",
-            )
+        if ((prefs.enabled || prefs.autoCloseEnabled) && !userStopped) {
+            // Schedule zero-polling one-shot recovery so clearing from Recents never turns EnforceDoze off.
+            // Alert is only shown if automatic recovery fails or Shizuku permission is lost.
+            EnforceDozeKeepAlive.schedule(this, "task_removed")
         }
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
-        if (prefs.enabled && !userStopped) {
-            DozeNotifier.notifyDozeTurnedOff(
-                this,
-                "EnforceDoze was turned off by phone",
-                "The system stopped background Doze protection. Tap Restore to re-enable.",
-            )
+        if ((prefs.enabled || prefs.autoCloseEnabled) && !userStopped) {
+            EnforceDozeKeepAlive.schedule(this, "service_destroyed")
         }
         runCatching { unregisterReceiver(screenReceiver) }
         screenOffJob?.cancel()

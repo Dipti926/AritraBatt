@@ -41,6 +41,7 @@
         <service
             android:name=".charging.ChargingMonitorService"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
@@ -50,6 +51,7 @@
         <service
             android:name=".overlay.OverlayService"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
@@ -59,6 +61,7 @@
         <service
             android:name=".overlay.LiveMonitorService"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
@@ -68,11 +71,17 @@
         <service
             android:name=".doze.EnforceDozeService"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Automated Deep Doze enforcement and background app auto-close via Shizuku" />
         </service>
+
+        <receiver
+            android:name=".doze.EnforceDozeRestartReceiver"
+            android:enabled="true"
+            android:exported="false" />
 
         <receiver
             android:name=".doze.BootReceiver"

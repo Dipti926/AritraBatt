@@ -244,4 +244,13 @@ class DozePrefs(context: Context) {
     var dozeOffAlertShownAt: Long
         get() = sp.getLong("doze_off_alert_at", 0L)
         set(v) = sp.edit().putLong("doze_off_alert_at", v).apply()
+
+    /** Backoff counter for rapid restarts after OEM kills / Recents swipes (resets once stable >= 2m). */
+    var rapidKillCount: Int
+        get() = sp.getInt("rapid_kill_count", 0)
+        set(v) = sp.edit().putInt("rapid_kill_count", v.coerceAtLeast(0)).apply()
+
+    var lastServiceStartTs: Long
+        get() = sp.getLong("last_service_start_ts", 0L)
+        set(v) = sp.edit().putLong("last_service_start_ts", v).apply()
 }
