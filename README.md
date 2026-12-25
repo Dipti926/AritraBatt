@@ -79,3 +79,7 @@ wakelocks, wakeups and run times are event counters. Ideas for a better capacity
 **Will it be on Google Play / F-Droid / iOS?**
 F-Droid is in progress. Google Play: the app relies on permissions granted over ADB, which the Store can't grant, so
 most of it wouldn't work from there anyway. iOS doesn't give apps this kind of data, so there won't be an iPhone version.
+
+## Contributors
+
+- [Dipti926](https://github.com/Dipti926)
