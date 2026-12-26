@@ -1,15 +1,21 @@
-# Strażnik Baterii (BatteryWatch)
+<div align="center">
+  <img src="docs/assets/banner.png" alt="AritraBatt — Dual-Cell 2S Telemetry & Deep Doze na iQOO 13 i vivo X300" width="100%" />
+</div>
+
+# AritraBatt (Strażnik Baterii)
 
 🇬🇧 [English](README.md) · 🇵🇱 Polski
 
-[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
-![Android 15+](https://img.shields.io/badge/Android-15%2B-3DDC84?logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
+[![CI](https://github.com/Dipti926/AritraBatt/actions/workflows/ci.yml/badge.svg)](https://github.com/Dipti926/AritraBatt/actions/workflows/ci.yml)
+[![Najnowsze wydanie](https://img.shields.io/github/v/release/Dipti926/AritraBatt?color=FF9F0A)](https://github.com/Dipti926/AritraBatt/releases/latest)
+![Android 15+](https://img.shields.io/badge/Android-15%E2%80%9317-30D158?logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-Material%203%20Expressive-4DA3FF?logo=kotlin&logoColor=white)
 [![Licencja: MIT](https://img.shields.io/badge/licencja-MIT-blue)](LICENSE)
 
 Aplikacja na Androida, która pokazuje, **co naprawdę zużywa baterię**, i pomaga ją oszczędzać.
 Odczytuje te same dane, z których korzysta system (`dumpsys batterystats`, `dumpsys cpuinfo`),
-zamienia je w czytelną diagnozę i proponuje konkretne poprawki. Każdą z nich można cofnąć.
+obsługuje nowoczesne baterie dwuogniwowe **2S / 2P** (np. iQOO 13, vivo X300), wymusza **Deep Doze (EnforceDoze)**
+i oferuje lekkie **widżety ekranu głównego (v2.00)** bez obciążania baterii.
 
 > Aplikacja **nie ma uprawnienia do internetu**. Wszystkie pomiary i historia zostają na telefonie.
 
@@ -19,9 +25,27 @@ język można też wybrać osobno dla aplikacji: Ustawienia → Aplikacje → St
 ## Zrzuty ekranu
 
 <table>
-<tr><th align="center">Na żywo</th><th align="center">Ładowanie</th><th align="center">Diagnoza</th><th align="center">Historia</th><th align="center">Akcje</th></tr>
-<tr><td><img src="docs/screenshots/live.png" width="160" alt="Na żywo"></td><td><img src="docs/screenshots/charging.png" width="160" alt="Ładowanie"></td><td><img src="docs/screenshots/diagnosis.png" width="160" alt="Diagnoza"></td><td><img src="docs/screenshots/history.png" width="160" alt="Historia"></td><td><img src="docs/screenshots/actions.png" width="160" alt="Akcje"></td></tr>
+<tr>
+  <th align="center">Zdrowie (2S)</th>
+  <th align="center">Ładowanie</th>
+  <th align="center">Forensics</th>
+  <th align="center">Doze & Wybudzenia</th>
+  <th align="center">EnforceDoze</th>
+</tr>
+<tr>
+  <td align="center"><img src="docs/assets/mockup-health.png" width="165" alt="Zdrowie baterii"></td>
+  <td align="center"><img src="docs/assets/mockup-charging.png" width="165" alt="Ładowanie"></td>
+  <td align="center"><img src="docs/assets/mockup-forensics.png" width="165" alt="Forensics"></td>
+  <td align="center"><img src="docs/assets/mockup-doze.png" width="165" alt="Doze i wybudzenia"></td>
+  <td align="center"><img src="docs/assets/mockup-settings.png" width="165" alt="EnforceDoze"></td>
+</tr>
 </table>
+
+## Widżety ekranu głównego (v2.00)
+
+<p align="center"><img src="docs/assets/widgets-preview.png" alt="Widżety AritraBatt Material 3 Expressive" width="100%" /></p>
+
+Trzy lekkie widżety `RemoteViews` bez odpytywania w tle i bez wakelocków: **Live (4×1)**, **Health (2×2)** i **Doze & Overnight (4×2)**.
 
 ## Funkcje
 

@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AritraBatt — Dual-Cell 2S Battery Telemetry &amp; Deep Doze Control</title>
+  <meta name="description" content="Mathematically exact Android battery monitor, dual-cell 2S silicon-carbon health calibration, dumpsys batterystats forensics, EnforceDoze &amp; low-drain Material 3 Expressive widgets. Zero INTERNET permission." />
+  <meta property="og:title" content="AritraBatt v2.00 — Dual-Cell 2S Telemetry &amp; Deep Doze Control" />
+  <meta property="og:description" content="Zero internet permission. Exact pack-power math, strict <15% → 100% health calibration, Doze forensics, and low-drain home-screen widgets for Android 15–17." />
+  <meta property="og:image" content="assets/banner.png" />
+  <style>
+    :root {
+      --bg: #050507;
+      --surface: #0e0e12;
+      --surface-2: #16161c;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 159, 10, 0.35);
+      --text: #f5f5f7;
+      --muted: #9e9eae;
+      --amber: #ff9f0a;
+      --amber-soft: rgba(255, 159, 10, 0.14);
+      --green: #30d158;
+      --green-soft: rgba(48, 209, 88, 0.14);
+      --blue: #4da3ff;
+      --blue-soft: rgba(77, 163, 255, 0.14);
+      --red: #ff453a;
+      --radius-lg: 28px;
+      --radius-md: 18px;
+      --max: 1180px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", system-ui, sans-serif;
+      background:
+        radial-gradient(ellipse 900px 520px at 12% -6%, rgba(255, 159, 10, 0.14), transparent 60%),
+        radial-gradient(ellipse 840px 500px at 90% 8%, rgba(77, 163, 255, 0.12), transparent 62%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    .container { width: min(var(--max), calc(100% - 40px)); margin: 0 auto; }
+
+    /* Top Nav */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      background: rgba(5, 5, 7, 0.78);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 68px;
+      gap: 20px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 1.15rem;
+      letter-spacing: -0.02em;
+    }
+    .brand-dot {
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, var(--amber), #ff6b00);
+      display: grid;
+      place-items: center;
+      color: #050507;
+      font-size: 15px;
+      box-shadow: 0 0 24px rgba(255, 159, 10, 0.35);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+    .nav-links a:hover { color: var(--text); }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 20px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.92rem;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary {
+      background: var(--amber);
+      color: #070709;
+      box-shadow: 0 10px 30px rgba(255, 159, 10, 0.28);
+    }
+    .btn-primary:hover { background: #ffb038; }
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: var(--border);
+      color: var(--text);
+    }
+    .btn-ghost:hover { border-color: rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.08); }
+
+    /* Hero */
+    .hero { padding: 48px 0 36px; text-align: center; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      background: var(--amber-soft);
+      color: #ffb84d;
+      border: 1px solid rgba(255, 159, 10, 0.35);
+    }
+    .pill-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+    h1 {
+      margin: 18px auto 12px;
+      max-width: 820px;
+      font-size: clamp(2.4rem, 5.2vw, 4.1rem);
+      line-height: 1.05;
+      letter-spacing: -0.035em;
+    }
+    h1 span { color: var(--amber); }
+    .lead {
+      max-width: 700px;
+      margin: 0 auto 28px;
+      font-size: clamp(1rem, 1.8vw, 1.18rem);
+      color: var(--muted);
+    }
+    .hero-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 34px; }
+    .hero-banner {
+      border-radius: 26px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: 0 28px 90px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 159, 10, 0.08);
+      background: #070709;
+    }
+    .hero-banner img { display: block; width: 100%; height: auto; }
+
+    /* Stat strip */
+    .stats {
+      margin: 34px auto 0;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+    }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 18px 16px;
+      text-align: center;
+    }
+    .stat strong {
+      display: block;
+      font-size: 1.5rem;
+      letter-spacing: -0.02em;
+    }
+    .stat small { color: var(--muted); font-size: 0.84rem; }
+
+    /* Sections */
+    section { padding: 72px 0; }
+    .sec-head { text-align: center; max-width: 720px; margin: 0 auto 40px; }
+    .eyebrow {
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--amber);
+      margin-bottom: 8px;
+    }
+    h2 {
+      margin: 0 0 12px;
+      font-size: clamp(1.75rem, 3.2vw, 2.55rem);
+      letter-spacing: -0.03em;
+      line-height: 1.12;
+    }
+    .sec-head p { margin: 0; color: var(--muted); font-size: 1.02rem; }
+
+    /* Feature Grid */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+    .card {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0.008)), var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 26px;
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+    .card:hover { border-color: rgba(255, 159, 10, 0.35); transform: translateY(-2px); }
+    .icon-badge {
+      width: 42px;
+      height: 42px;
+      border-radius: 13px;
+      display: grid;
+      place-items: center;
+      font-size: 1.2rem;
+      margin-bottom: 16px;
+    }
+    .b-amber { background: var(--amber-soft); color: var(--amber); }
+    .b-green { background: var(--green-soft); color: var(--green); }
+    .b-blue { background: var(--blue-soft); color: var(--blue); }
+    .card h3 { margin: 0 0 8px; font-size: 1.15rem; letter-spacing: -0.015em; }
+    .card p { margin: 0; color: var(--muted); font-size: 0.94rem; }
+
+    /* Interactive Phone Showcase */
+    .showcase {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 34px;
+      padding: 36px;
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 36px;
+      align-items: center;
+    }
+    .tab-list { display: grid; gap: 10px; }
+    .tab-btn {
+      width: 100%;
+      text-align: left;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 18px;
+      padding: 14px 18px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .tab-btn:hover { border-color: rgba(255, 255, 255, 0.18); }
+    .tab-btn.active {
+      border-color: var(--amber);
+      background: linear-gradient(135deg, rgba(255, 159, 10, 0.16), rgba(22, 22, 28, 0.95));
+      box-shadow: 0 12px 30px rgba(255, 159, 10, 0.1);
+    }
+    .tab-btn strong { display: flex; align-items: center; justify-content: space-between; font-size: 1rem; margin-bottom: 3px; }
+    .tab-btn span { display: block; color: var(--muted); font-size: 0.87rem; }
+    .device-tag {
+      font-size: 0.72rem;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .tab-btn.active .device-tag { background: var(--amber-soft); color: #ffc061; }
+    .phone-stage { display: grid; place-items: center; min-height: 540px; position: relative; }
+    .phone-stage img {
+      max-height: 540px;
+      width: auto;
+      max-width: 100%;
+      filter: drop-shadow(0 28px 50px rgba(0, 0, 0, 0.65));
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .phone-caption {
+      margin-top: 10px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    /* Widgets Box */
+    .widgets-frame {
+      border-radius: 26px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #08080c;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    }
+    .widgets-frame img { display: block; width: 100%; height: auto; }
+
+    /* Dual-cell & Setup */
+    .split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    .formula-box {
+      margin-top: 16px;
+      padding: 16px 18px;
+      border-radius: 16px;
+      background: #07070a;
+      border: 1px solid rgba(77, 163, 255, 0.28);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.92rem;
+      color: #93c8ff;
+      overflow-x: auto;
+    }
+    pre {
+      margin: 16px 0 0;
+      padding: 16px 18px;
+      border-radius: 16px;
+      background: #07070a;
+      border: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.82rem;
+      color: #d6e2f0;
+      overflow-x: auto;
+      line-height: 1.55;
+    }
+
+    /* Credits */
+    .credits-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+    }
+    .credit {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      transition: border-color 0.18s ease;
+    }
+    .credit:hover { border-color: rgba(255, 159, 10, 0.4); }
+    .credit strong { display: block; font-size: 0.96rem; margin-bottom: 4px; color: var(--text); }
+    .credit small { color: var(--muted); font-size: 0.82rem; line-height: 1.45; display: block; }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 40px 0 56px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .foot-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    @media (max-width: 960px) {
+      .stats { grid-template-columns: repeat(2, 1fr); }
+      .grid-3 { grid-template-columns: 1fr; }
+      .showcase { grid-template-columns: 1fr; padding: 24px; }
+      .split { grid-template-columns: 1fr; }
+      .credits-grid { grid-template-columns: repeat(2, 1fr); }
+      .nav-links { display: none; }
+    }
+    @media (max-width: 520px) {
+      .credits-grid { grid-template-columns: 1fr; }
+      .container { width: calc(100% - 26px); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#top">
+        <span class="brand-dot">⚡</span>
+        <span>AritraBatt</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#showcase">Mockups</a>
+        <a href="#widgets">Widgets</a>
+        <a href="#setup">Setup</a>
+        <a href="#credits">Credits</a>
+      </nav>
+      <a class="btn btn-primary" href="https://github.com/Dipti926/AritraBatt/releases/latest">Download v2.00</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero container">
+      <span class="pill"><span class="pill-dot"></span> v2.00 · Zero INTERNET Permission · MIT License</span>
+      <h1>Dual-Cell <span>2S</span> Telemetry.<br />True Deep Doze Control.</h1>
+      <p class="lead">
+        Built for Android 15–17 flagships like the <strong>iQOO 13</strong> and <strong>vivo X300</strong>.
+        Read real <code>dumpsys batterystats</code> energy forensics, calibrate true battery health strictly from
+        <code>&lt;15% → 100%</code> charges, enforce Recents-proof Deep Doze, and track it all with zero-polling
+        Material 3 Expressive widgets.
+      </p>
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="https://github.com/Dipti926/AritraBatt/releases/latest">⬇ Download Latest APK (v2.00)</a>
+        <a class="btn btn-ghost" href="https://github.com/Dipti926/AritraBatt">★ View on GitHub</a>
+        <a class="btn btn-ghost" href="#showcase">Explore Screenshots</a>
+      </div>
+
+      <div class="hero-banner">
+        <img src="assets/banner.png" alt="AritraBatt cover banner featuring iQOO 13 and vivo X300 mockups" />
+      </div>
+
+      <div class="stats">
+        <div class="stat"><strong style="color:var(--amber)">2S ×2</strong><small>Exact dual-cell pack scaling</small></div>
+        <div class="stat"><strong style="color:var(--green)">0 bytes</strong><small>No INTERNET permission</small></div>
+        <div class="stat"><strong style="color:var(--blue)">3 widgets</strong><small>Zero-polling RemoteViews</small></div>
+        <div class="stat"><strong>&lt;15%→100%</strong><small>Strict health calibration rule</small></div>
+      </div>
+    </section>
+
+    <section id="features" class="container">
+      <div class="sec-head">
+        <div class="eyebrow">Engineered for Accuracy</div>
+        <h2>Every metric grounded in system telemetry</h2>
+        <p>No inflated health scores, no double-counted charging watts, and no background battery hogging.</p>
+      </div>
+      <div class="grid-3">
+        <article class="card">
+          <div class="icon-badge b-blue">🔋</div>
+          <h3>Dual-Cell 2S / 2P Auto-Detection</h3>
+          <p>Identifies series packs (iQOO 13, vivo, OnePlus, OPPO, Xiaomi) and computes real terminal pack power P = V<sub>pack</sub> × I<sub>series</sub> with consistent ×2 capacity scaling.</p>
+        </article>
+        <article class="card">
+          <div class="icon-badge b-amber">📐</div>
+          <h3>Strict Health Calibration</h3>
+          <p>Only full-charge cycles starting below 15% and finishing at 100% (ΔSoC ≥ 85%) influence Real Battery Health — partial top-ups are automatically excluded, with a weekly reminder.</p>
+        </article>
+        <article class="card">
+          <div class="icon-badge b-green">🌙</div>
+          <h3>Recents-Proof EnforceDoze</h3>
+          <p>Applies Comatose+ <code>device_idle_constants</code> / <code>DeviceConfig</code> tuning, pauses motion sensors safely, survives Recents swipes, and stays silent unless the OS actually stops it.</p>
+        </article>
+        <article class="card">
+          <div class="icon-badge b-amber">🔬</div>
+          <h3>Doze ON vs OFF Forensics</h3>
+          <p>Breaks down screen-off consumption between Deep Doze, Light Doze, and Awake (Doze OFF) in mAh and %/h, alongside CSV session exports and a morning overnight report.</p>
+        </article>
+        <article class="card">
+          <div class="icon-badge b-blue">🛡️</div>
+          <h3>Wakeup &amp; App Control Sheet</h3>
+          <p>Ranks apps waking the device during Doze by alarms, partial wakelocks, or mAh. Restrict, force-stop, or revoke wakelocks per app in one tap via Shizuku.</p>
+        </article>
+        <article class="card">
+          <div class="icon-badge b-green">⚡</div>
+          <h3>Ultra-Low Battery Footprint</h3>
+          <p>Adaptive watchdog backoff (3m → 30m), zero-shell UsageStats checks, idle-at-100% charging backoff, and passive home-screen widgets that never hold wakelocks.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="showcase" class="container">
+      <div class="sec-head">
+        <div class="eyebrow">Interactive Preview</div>
+        <h2>Real captures. Flagship hardware.</h2>
+        <p>Select any tab to inspect real unedited screenshots from AritraBatt running on OriginOS 7 (Android 17).</p>
+      </div>
+
+      <div class="showcase">
+        <div class="tab-list" id="tabList">
+          <button class="tab-btn active" data-img="assets/mockup-health.png" data-caption="Real Battery Health & 2S pack telemetry framed in iQOO 13">
+            <strong>Real Battery Health <span class="device-tag">iQOO 13</span></strong>
+            <span>Strict &lt;15% → 100% calibration, System SoH, 2S ×2 pack voltage &amp; cycle count.</span>
+          </button>
+          <button class="tab-btn" data-img="assets/mockup-charging.png" data-caption="Charging & live discharge power curve framed in vivo X300">
+            <strong>Charging &amp; Live Drain <span class="device-tag">vivo X300</span></strong>
+            <span>Real-time watts, ETA at current rate, average current &amp; live chart.</span>
+          </button>
+          <button class="tab-btn" data-img="assets/mockup-history.png" data-caption="Charge History & session power/temp curves framed in iQOO 13">
+            <strong>Charge History &amp; Curves <span class="device-tag">iQOO 13</span></strong>
+            <span>Session-by-session mAh, Wh, peak power, thermal curve &amp; CSV export.</span>
+          </button>
+          <button class="tab-btn" data-img="assets/mockup-forensics.png" data-caption="Energy Forensics (Deep Doze ON vs OFF) framed in vivo X300">
+            <strong>Energy Forensics <span class="device-tag">vivo X300</span></strong>
+            <span>Deep Sleep, Light Doze, Awake &amp; Screen-On breakdown with 2S ×2 scaling note.</span>
+          </button>
+          <button class="tab-btn" data-img="assets/mockup-doze.png" data-caption="Doze & Wakeups culprit tracker framed in iQOO 13">
+            <strong>Doze &amp; Wakeups <span class="device-tag">iQOO 13</span></strong>
+            <span>100% Deep Doze efficiency, alarms, partial wakelocks &amp; ranked resisting apps.</span>
+          </button>
+          <button class="tab-btn" data-img="assets/mockup-settings.png" data-caption="Force Deep Doze (EnforceDoze + Comatose+) framed in vivo X300">
+            <strong>EnforceDoze Controls <span class="device-tag">vivo X300</span></strong>
+            <span>Delay selector, Comatose+ profile, motion sensors &amp; restricted-app blocking.</span>
+          </button>
+        </div>
+
+        <div class="phone-stage">
+          <div>
+            <img id="stageImg" src="assets/mockup-health.png" alt="AritraBatt phone mockup preview" />
+            <div class="phone-caption" id="stageCaption">Real Battery Health &amp; 2S pack telemetry framed in iQOO 13</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="widgets" class="container">
+      <div class="sec-head">
+        <div class="eyebrow">New in v2.00</div>
+        <h2>Material 3 Expressive Home-Screen Widgets</h2>
+        <p>Pure Android <code>RemoteViews</code> refreshed passively on the OS 30-minute window and existing 15-minute <code>HistoryWorker</code> — zero polling, zero wakelocks.</p>
+      </div>
+      <div class="widgets-frame">
+        <img src="assets/widgets-preview.png" alt="AritraBatt v2.00 home-screen widgets preview: Live 4x1, Health 2x2, Doze & Overnight 4x2" />
+      </div>
+    </section>
+
+    <section id="setup" class="container">
+      <div class="split">
+        <div class="card">
+          <div class="eyebrow">Physics First</div>
+          <h3>Why Dual-Cell 2S Math Matters</h3>
+          <p>Modern flagships like the <strong>iQOO 13</strong> wire two 3,000 mAh (3.87 V) silicon-carbon cells in series to enable ultra-fast charging with less heat. Because HALs often report per-cell charge counters or per-cell voltage, naive apps cut your battery health in half or double-count watts.</p>
+          <div class="formula-box">
+            V_pack = 2 × V_cell ≈ 7.74 V nominal (8.16 V @ 78%)<br />
+            Energy = 7.74 V × 3.0 Ah = 23.2 Wh (6,000 mAh 1S-equiv.)<br />
+            Power  = V_pack × I_series (never double-counted)
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="eyebrow">Zero-Root Setup</div>
+          <h3>Grant Read Permissions via Shizuku or ADB</h3>
+          <p>Install the permanently signed APK so future releases update smoothly in place, then enable Shizuku or run once over ADB:</p>
+          <pre>adb shell pm grant pl.foxsoftware.batterywatch android.permission.DUMP
+adb shell pm grant pl.foxsoftware.batterywatch android.permission.BATTERY_STATS
+adb shell pm grant pl.foxsoftware.batterywatch android.permission.WRITE_SECURE_SETTINGS
+adb shell appops set pl.foxsoftware.batterywatch GET_USAGE_STATS allow</pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="credits" class="container">
+      <div class="sec-head">
+        <div class="eyebrow">Credits &amp; Open Source</div>
+        <h2>Built on great Android engineering</h2>
+        <p>Grateful to the maintainers and open-source projects whose ideas helped shape AritraBatt.</p>
+      </div>
+      <div class="credits-grid">
+        <a class="credit" href="https://github.com/Dipti926">
+          <strong>Dipti926</strong>
+          <small>Maintainer &amp; author of AritraBatt — 2S engine, Forensics, EnforceDoze, widgets &amp; design.</small>
+        </a>
+        <a class="credit" href="https://github.com/FoxSoftware-code/BatteryWatch">
+          <strong>FoxSoftware-code/BatteryWatch</strong>
+          <small>Upstream MIT base for batterystats parsing, charging monitor &amp; EN/PL strings.</small>
+        </a>
+        <a class="credit" href="https://github.com/RikkaApps/Shizuku">
+          <strong>RikkaApps/Shizuku</strong>
+          <small>Rootless elevated shell API for safe app controls &amp; deviceidle commands.</small>
+        </a>
+        <a class="credit" href="https://github.com/Akylas/EnforceDoze">
+          <strong>Akylas/EnforceDoze</strong>
+          <small>Screen-off Deep Doze enforcement &amp; motion-sensor suspension patterns.</small>
+        </a>
+        <a class="credit" href="https://github.com/jkmungara/comatose-plus">
+          <strong>jkmungara/comatose-plus</strong>
+          <small>Version-aware device_idle_constants &amp; DeviceConfig tuning profiles.</small>
+        </a>
+        <a class="credit" href="https://github.com/burakgon/stop">
+          <strong>burakgon/stop</strong>
+          <small>Background force-stop and Shizuku restriction workflow reference.</small>
+        </a>
+        <a class="credit" href="https://github.com/aistra0528/Hail">
+          <strong>aistra0528/Hail</strong>
+          <small>Shizuku app freezing and battery-friendly automation inspiration.</small>
+        </a>
+        <a class="credit" href="https://github.com/Drsexo/Frosty">
+          <strong>Drsexo/Frosty &amp; fluxism/wattwatch</strong>
+          <small>Active-call safety guards, OOM sensor recovery &amp; dual-cell wattage checks.</small>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container foot-row">
+      <div><strong>AritraBatt</strong> · MIT License · Permanent Cert SHA-256 <code>8b195d9b…0ea5</code></div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;">
+        <a href="https://github.com/Dipti926/AritraBatt/releases/latest">Releases</a>
+        <a href="https://github.com/Dipti926/AritraBatt/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/Dipti926/AritraBatt/issues">Issues</a>
+        <a href="https://github.com/Dipti926/AritraBatt">Source Code</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const buttons = document.querySelectorAll('#tabList .tab-btn');
+    const stageImg = document.getElementById('stageImg');
+    const stageCaption = document.getElementById('stageCaption');
+
+    buttons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        buttons.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        stageImg.style.opacity = '0.25';
+        stageImg.style.transform = 'scale(0.985)';
+        setTimeout(() => {
+          stageImg.src = btn.dataset.img;
+          stageCaption.textContent = btn.dataset.caption;
+          stageImg.style.opacity = '1';
+          stageImg.style.transform = 'scale(1)';
+        }, 120);
+      });
+    });
+  </script>
+</body>
+</html>

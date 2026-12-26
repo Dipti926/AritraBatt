@@ -380,4 +380,10 @@
     <string name="overlay_field_temp">Temperature (°C)</string>
     <string name="overlay_field_level">Level (%)</string>
     <string name="overlay_field_voltage">Voltage (V)</string>
+    <string name="widget_live_name">AritraBatt · Live</string>
+    <string name="widget_live_desc">Compact live battery %, power (W), current (mA), pack voltage and temperature. Zero background polling.</string>
+    <string name="widget_health_name">AritraBatt · Health</string>
+    <string name="widget_health_desc">Strict &lt;15% → 100% calibrated battery health, dual-cell topology badge (2S/1S), level and temperature.</string>
+    <string name="widget_doze_name">AritraBatt · Doze</string>
+    <string name="widget_doze_desc">EnforceDoze status, overnight drain rate and last recorded Doze session. Zero background polling.</string>
 </resources>

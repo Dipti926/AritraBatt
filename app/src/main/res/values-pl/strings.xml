@@ -382,4 +382,10 @@
     <string name="overlay_field_temp">Temperatura (°C)</string>
     <string name="overlay_field_level">Poziom (%)</string>
     <string name="overlay_field_voltage">Napięcie (V)</string>
+    <string name="widget_live_name">AritraBatt · Na żywo</string>
+    <string name="widget_live_desc">Poziom baterii %, moc (W), prąd (mA), napięcie pakietu i temperatura. Zero odpytywania w tle.</string>
+    <string name="widget_health_name">AritraBatt · Zdrowie</string>
+    <string name="widget_health_desc">Kalibrowane zdrowie baterii (&lt;15% → 100%), topologia (2S/1S), poziom i temperatura.</string>
+    <string name="widget_doze_name">AritraBatt · Doze</string>
+    <string name="widget_doze_desc">Stan EnforceDoze, nocny spadek i ostatnia sesja Doze. Zero odpytywania w tle.</string>
 </resources>

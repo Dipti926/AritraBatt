@@ -5,6 +5,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.00] - 2026-12-26
+
+### Added
+- **Ultra-Low-Drain Material 3 Expressive Home-Screen Widgets** (`RemoteViews`, zero polling, zero wakelocks, zero shell calls):
+  - **AritraBatt · Live (`4×1`, resizable)**: Displays battery %, status pill (`Charging` / `On Battery` / `Full`), exact pack power (`W`), signed current (`mA`), true pack voltage (`V` with `2S` scaling), temperature (`°C`), and tap-to-refresh button.
+  - **AritraBatt · Health (`2×2`, resizable)**: Shows strict `<15% → 100%` calibrated battery health (or `Calibrating`), cell topology badge (`2S`/`2P`/`1S`), measured capacity vs design, live level %, and temperature.
+  - **AritraBatt · Doze (`4×2`, resizable)**: Shows `EnforceDoze ON/OFF` status pill, overnight drain rate (`%/h` & drop), last recorded Doze session mode/duration/drop, and tap-to-inspect wakeups.
+  - Refreshes passively via the OS 30-minute widget window (`updatePeriodMillis="1800000"`), existing 15-minute `HistoryWorker` runs, boot/update (`BootReceiver`), and manual refresh button taps — updating only widget types currently placed on the launcher.
+- **Flagship Repository Homepage & Landing Page**:
+  - Redesigned `README.md` (and synced `README.pl.md`) featuring a custom studio cover banner (`docs/assets/banner.png`), real OriginOS 7 screenshots framed in **iQOO 13** and **vivo X300** flagship mockups (`docs/assets/mockup-*.png`), rendered widget showcase (`docs/assets/widgets-preview.png`), dual-cell `2S` math overview, setup guide, and full open-source credits.
+  - Added self-contained AMOLED + amber interactive landing page at `docs/index.html` (GitHub Pages–ready, zero trackers) with tabbed phone mockup switcher.
+
+### Verification
+- All **113 unit tests passing** (including new `BatteryWidgetFormatterTest` and bilingual `TranslationsTest`).
+- Signed with the **permanent release signing key** (SHA-256 `8b195d9b…0ea5`) so `v2.00` installs smoothly right over `v1.91` with zero uninstall.
+- Zero `INTERNET` permission — 100% on-device telemetry and math.
+
 ## [1.91] - 2026-12-26
 
 ### Fixed

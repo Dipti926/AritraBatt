@@ -19,6 +19,7 @@ class BootReceiver : BroadcastReceiver() {
             ChargingTrigger.arm(context)
             LiveMonitorService.sync(context)
             EnforceDozeService.sync(context)
+            runCatching { pl.foxsoftware.batterywatch.widgets.WidgetUpdater.updateAll(context) }
         }
     }
 }

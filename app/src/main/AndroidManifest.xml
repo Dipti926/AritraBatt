@@ -93,6 +93,47 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".widgets.BatteryLiveWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/widget_live_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="pl.foxsoftware.batterywatch.widgets.ACTION_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_battery_live_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widgets.BatteryHealthWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/widget_health_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_battery_health_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widgets.DozeOvernightWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/widget_doze_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="pl.foxsoftware.batterywatch.widgets.ACTION_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_doze_overnight_info" />
+        </receiver>
+
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
