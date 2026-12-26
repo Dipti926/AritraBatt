@@ -128,12 +128,12 @@ fun HealthScreen(vm: MainViewModel) {
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Text(
-                    if (est != null) "%.1f%%".format(est.healthPct) else "–",
-                    style = MaterialTheme.typography.displayLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    if (est != null) "%.1f%%".format(est.healthPct) else "Calibrating",
+                    style = if (est != null) MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineLarge,
+                    color = if (est != null) MaterialTheme.colorScheme.onSurface else tokens.amber,
                     modifier = Modifier.weight(1f),
                 )
-                est?.systemSohPct?.let { soh ->
+                (est?.systemSohPct ?: telemetry.systemSohPct)?.let { soh ->
                     Column(horizontalAlignment = Alignment.End) {
                         Text("SYSTEM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
@@ -148,7 +148,7 @@ fun HealthScreen(vm: MainViewModel) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (est != null) "${formatMah(est.measuredFullMah)} / ${formatMah(est.designCapacityMah)}"
-                    else "Waiting for valid charge counter…",
+                    else "Charge from <15% to 100% (≥85%) for an accurate measurement",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
@@ -164,7 +164,7 @@ fun HealthScreen(vm: MainViewModel) {
                 fraction = if (est != null) (est.healthPct / 100.0).toFloat() else 0f,
                 color = healthColor,
                 height = 12.dp,
-                markerFraction = est?.systemSohPct?.let { it / 100f },
+                markerFraction = (est?.systemSohPct ?: telemetry.systemSohPct)?.let { it / 100f },
             )
             if (topo.matchedDeviceName != null) {
                 Spacer(Modifier.height(8.dp))
@@ -263,7 +263,7 @@ fun HealthScreen(vm: MainViewModel) {
             Spacer(Modifier.height(8.dp))
             NestedBox {
                 Text(
-                    est?.formulaText ?: "Plug in and charge ≥15% for an OLS regression reading.",
+                    est?.formulaText ?: "Plug in below 15% and charge uninterrupted to 100% (≥85%). Partial top-ups are ignored.",
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold,
@@ -296,7 +296,7 @@ fun HealthScreen(vm: MainViewModel) {
                     "coulomb_integral" -> "Trapezoidal I·dt Integral"
                     "system_soh" -> "System State of Health"
                     "live_counter" -> "Live Charge Counter"
-                    else -> "Pending"
+                    else -> "Needs <15% → 100% charge"
                 },
             )
             MetricRow("Design Capacity Source", topo.designCapacitySource)
@@ -352,13 +352,12 @@ fun HealthScreen(vm: MainViewModel) {
                 ExpressiveProgressBar((est.healthPct / 100.0).toFloat(), color = tokens.amber, height = 8.dp)
             }
             Spacer(Modifier.height(10.dp))
-            Button(
+            OutlinedButton(
                 onClick = { vm.captureLiveCalibrationReading() },
                 shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = tokens.amber),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Take Snapshot Reading", fontWeight = FontWeight.SemiBold)
+                Text("Calibration Rule: <15% → 100% (≥85%)", fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -438,7 +437,11 @@ fun HealthScreen(vm: MainViewModel) {
         }
 
         // --- HEALTH HISTORY CHART ---
-        val histPoints = telemetry.readings.reversed().map { r ->
+        val qualifyingReadings = telemetry.readings.filter { r ->
+            BatteryMath.isQualifyingFullCharge(r) &&
+                kotlin.math.abs(r.topologyMultiplier - topo.capacityMultiplier) <= 0.1
+        }
+        val histPoints = qualifyingReadings.reversed().map { r ->
             (r.measuredFullMah / topo.designCapacityMah * 100.0).toFloat().coerceIn(0f, 115f)
         }
         ExpressiveCard {
@@ -449,9 +452,9 @@ fun HealthScreen(vm: MainViewModel) {
                 lineColor = tokens.amber,
                 minY = (histPoints.minOrNull()?.minus(5f) ?: 60f).coerceAtLeast(0f),
                 maxY = (histPoints.maxOrNull()?.plus(5f) ?: 105f).coerceAtMost(115f),
-                referenceLine = est?.systemSohPct?.toFloat() ?: 100f,
-                leftAxisLabel = telemetry.readings.lastOrNull()?.let { shortDate(it.timestamp) },
-                rightAxisLabel = telemetry.readings.firstOrNull()?.let { shortDate(it.timestamp) },
+                referenceLine = est?.systemSohPct?.toFloat() ?: telemetry.systemSohPct?.toFloat() ?: 100f,
+                leftAxisLabel = qualifyingReadings.lastOrNull()?.let { shortDate(it.timestamp) },
+                rightAxisLabel = qualifyingReadings.firstOrNull()?.let { shortDate(it.timestamp) },
             )
         }
 
@@ -465,7 +468,7 @@ fun HealthScreen(vm: MainViewModel) {
             }
             if (telemetry.readings.isEmpty()) {
                 Text(
-                    "Charge sessions with ≥15% gained are saved automatically using OLS regression.",
+                    "Only full charge sessions from <15% to 100% (≥85%) are saved and used for Real Battery Health. Quick top-ups are ignored.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -473,15 +476,23 @@ fun HealthScreen(vm: MainViewModel) {
                 telemetry.readings.take(10).forEachIndexed { i, r ->
                     if (i > 0) HorizontalDivider(color = tokens.cardBorder.copy(alpha = 0.6f))
                     val pct = r.measuredFullMah / topo.designCapacityMah * 100.0
+                    val included = BatteryMath.isQualifyingFullCharge(r) &&
+                        kotlin.math.abs(r.topologyMultiplier - topo.capacityMultiplier) <= 0.1 &&
+                        pct in 45.0..125.0
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(
-                                "${shortDateTime(r.timestamp)} · ${r.startLevelPct}% → ${r.endLevelPct}%",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    "${shortDateTime(r.timestamp)} · ${r.startLevelPct}% → ${r.endLevelPct}%",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                if (!included) {
+                                    StatusPill("Excluded", MaterialTheme.colorScheme.onSurfaceVariant, tokens.nestedSurface, showDot = false)
+                                }
+                            }
                             Text(
                                 "${r.source.replace('_', ' ')} · %.1f °C".format(r.avgTempC) +
                                     (r.rSquared?.let { " · R² %.3f".format(it) } ?: "") +
@@ -493,7 +504,7 @@ fun HealthScreen(vm: MainViewModel) {
                         Text(
                             "${formatMah(r.measuredFullMah)} (%.1f%%)".format(pct),
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = tokens.amber,
+                            color = if (included) tokens.amber else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }

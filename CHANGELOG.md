@@ -5,6 +5,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.90] - 2026-12-26
+
+### Fixed
+- **Inaccurate Battery Health (`43.9%` / `2,636 mAh` Bug)**: Fixed Real Battery Health being skewed by partial quick top-ups, live single-point counter snapshots, and legacy `×1` dual-cell readings.
+  - Battery health is **now strictly calculated only from full-charge sessions started below `15%` and completed to `100%` (`ΔSoC ≥ 85%`)** whose topology multiplier matches the current pack (`×2` on `2S` devices like iQOO 13).
+  - Quick top-ups, partial discharge tests, and single-point snapshot readings no longer enter or influence battery health calculations.
+  - Shows a clean **Calibrating** status (with **System SoH** still displayed separately) until a qualifying `<15% → 100%` charge is recorded, and clearly badges any legacy/partial saved readings as **Excluded**.
+- **Vertical Single-Letter Label Wrapping in `MetricRow`**: Fixed the layout bug where long values (e.g., `OLS Regression (Charge Counter)`, `Device Spec (iQOO 13 (India/Global))`) squeezed left-column labels down to 1 letter per line.
+
+### Added
+- **Weekly Full-Charge Calibration Reminder (Zero Extra Wakeups)**: Piggybacks on the existing 15-minute `HistoryWorker` to remind once per week (`08:00–20:59`, separate notification group `aritrabatt_alerts`) to charge from `<15%` to `100%` (`≥85%`) for accurate battery health. Automatically resets when a qualifying full charge finishes, with a toggle in **Settings → Weekly Health Calibration Reminder**.
+- **Dedicated `Usage → Doze` Sub-Tab (`DozeDetailScreen` & `DozeStatsAnalyzer`)**: New detailed page inside the **Usage** tab showing since-unplugged data to pinpoint battery-hogging culprits:
+  - Proportional bar & summary cards for **Deep Doze**, **Light Doze**, **Awake (Screen-Off)**, and **Screen-On** duration, percentage, and `mAh`.
+  - **Apps That Woke Up in Doze** ranked by **Alarms**, **Wakelocks**, **Screen-Off mAh**, or **Doze Resists**, displaying wakeup alarm counts, partial wakelock counts/durations, and top wakelock tag names — tap any app to open **AppControlSheet** directly.
+  - **Hardware & Kernel Wakeups** section (top IRQ/modem/alarm wakeup reasons & kernel wakelocks) plus the recorded **Doze Sessions & Event Timeline**.
+
+### Verification
+- All **111 unit tests passing** (including new `DozeStatsAnalyzerTest` and updated strict full-charge + weekly reminder tests in `BatteryMathTest`).
+- Signed with the **permanent release signing key** (SHA-256 `8b195d9b…0ea5`) so `v1.90` installs smoothly right over `v1.80` with zero uninstall.
+- Zero `INTERNET` permission — 100% on-device telemetry and math.
+
 ## [1.80] - 2026-12-25
 
 ### Fixed

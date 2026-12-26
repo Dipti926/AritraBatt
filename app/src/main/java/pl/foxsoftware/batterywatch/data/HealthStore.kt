@@ -186,6 +186,19 @@ class BatteryAppPrefs(context: Context) {
         get() = sp.getBoolean("overnight_enabled", true)
         set(v) = sp.edit().putBoolean("overnight_enabled", v).apply()
 
+    /** Remind once per week to charge <15% -> 100% (>=85%) for accurate battery health calibration. */
+    var calibrationReminderEnabled: Boolean
+        get() = sp.getBoolean("cal_reminder_enabled", true)
+        set(v) = sp.edit().putBoolean("cal_reminder_enabled", v).apply()
+
+    var lastFullChargeCalibrationTs: Long
+        get() = sp.getLong("last_full_cal_ts", 0L)
+        set(v) = sp.edit().putLong("last_full_cal_ts", v).apply()
+
+    var lastCalibrationReminderTs: Long
+        get() = sp.getLong("last_cal_reminder_ts", 0L)
+        set(v) = sp.edit().putLong("last_cal_reminder_ts", v).apply()
+
     /** Cumulative mAh charged tracked by app (for app-counted cycles). */
     var appChargedMahTotal: Double
         get() = sp.getFloat("app_charged_mah", 0f).toDouble()

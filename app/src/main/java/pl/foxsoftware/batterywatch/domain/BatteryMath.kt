@@ -232,11 +232,41 @@ object BatteryMath {
         )
     }
 
+    const val FULL_CHARGE_MAX_START_PCT = 14 // strictly below 15%
+    const val FULL_CHARGE_MIN_END_PCT = 100
+    const val FULL_CHARGE_MIN_DELTA_SOC = 85
+    const val WEEKLY_CALIBRATION_INTERVAL_MS = 7L * 86_400_000L
+
+    private val CHARGING_HEALTH_SOURCES = setOf("counter_ols", "counter_delta", "coulomb_integral")
+
+    /** Returns true only when a charge started below 15%, reached 100%, and gained >= 85%. */
+    fun isQualifyingFullChargeSession(startLevelPct: Int, endLevelPct: Int): Boolean =
+        startLevelPct <= FULL_CHARGE_MAX_START_PCT &&
+            endLevelPct >= FULL_CHARGE_MIN_END_PCT &&
+            (endLevelPct - startLevelPct) >= FULL_CHARGE_MIN_DELTA_SOC
+
+    /** Returns true only for saved full-charge readings eligible to influence Real Battery Health. */
+    fun isQualifyingFullCharge(r: HealthReading): Boolean =
+        isQualifyingFullChargeSession(r.startLevelPct, r.endLevelPct) &&
+            r.source in CHARGING_HEALTH_SOURCES
+
+    /** True once per 7 days if no qualifying <15% -> 100% calibration charge has been completed recently. */
+    fun isWeeklyCalibrationReminderDue(
+        nowTs: Long,
+        lastCalibrationTs: Long,
+        lastReminderTs: Long,
+    ): Boolean {
+        val sinceCal = if (lastCalibrationTs > 0L) nowTs - lastCalibrationTs else Long.MAX_VALUE
+        val sinceRem = if (lastReminderTs > 0L) nowTs - lastReminderTs else Long.MAX_VALUE
+        return sinceCal >= WEEKLY_CALIBRATION_INTERVAL_MS && sinceRem >= WEEKLY_CALIBRATION_INTERVAL_MS
+    }
+
     /**
      * Precision-weighted multi-session health estimate.
      *
-     * Weight for reading k:
-     *   w_k = (ΔSoC_k / 100)² × sourceFactor × tempFactor × linearityFactor
+     * STRICT RULE: Only qualifying full-charge sessions (<15% -> 100%, ΔSoC >= 85%) whose
+     * topology multiplier matches the current pack are included. Quick top-ups, partial
+     * discharge tests, and live single-point counter snapshots NEVER influence health.
      */
     fun estimateHealth(
         readings: List<HealthReading>,
@@ -249,112 +279,66 @@ object BatteryMath {
         if (designCapacityMah <= 0) return null
         val capMult = topology?.capacityMultiplier ?: 1.0
 
-        // Filter out physically impossible outliers (e.g., < 20% or > 130% of design)
-        val valid = readings.filter {
-            val pct = it.measuredFullMah / designCapacityMah * 100.0
-            it.deltaSoc >= 10 && pct in 25.0..125.0
+        val valid = readings.filter { r ->
+            val pct = r.measuredFullMah / designCapacityMah * 100.0
+            val multOk = topology == null || abs(r.topologyMultiplier - capMult) <= 0.1
+            isQualifyingFullCharge(r) && multOk && pct in 45.0..125.0
         }
 
-        if (valid.isNotEmpty()) {
-            var wSum = 0.0
-            var wqSum = 0.0
-            var totalDelta = 0
-            val weights = valid.map { r ->
-                val socW = (r.deltaSoc.coerceIn(10, 100) / 100.0).pow(2)
-                val srcW = when (r.source) {
-                    "counter_ols" -> 1.0
-                    "discharge_test" -> 0.95
-                    "counter_delta" -> 0.85
-                    "coulomb_integral" -> 0.65
-                    else -> 0.5
-                }
-                val tempW = when {
-                    r.avgTempC in 18.0..38.0 -> 1.0
-                    r.avgTempC in 10.0..43.0 -> 0.75
-                    else -> 0.45
-                }
-                val r2W = r.rSquared?.coerceIn(0.4, 1.0) ?: 0.85
-                val w = socW * srcW * tempW * r2W
-                totalDelta += r.deltaSoc
-                wSum += w
-                wqSum += w * r.measuredFullMah
-                w
+        if (valid.isEmpty()) return null
+
+        var wSum = 0.0
+        var wqSum = 0.0
+        var totalDelta = 0
+        val weights = valid.map { r ->
+            val socW = (r.deltaSoc.coerceIn(FULL_CHARGE_MIN_DELTA_SOC, 100) / 100.0).pow(2)
+            val srcW = when (r.source) {
+                "counter_ols" -> 1.0
+                "counter_delta" -> 0.85
+                "coulomb_integral" -> 0.65
+                else -> 0.5
             }
-            val meanMah = wqSum / wSum
-            val stdDev = if (valid.size >= 2) {
-                val variance = valid.indices.sumOf { i ->
-                    weights[i] * (valid[i].measuredFullMah - meanMah).pow(2)
-                } / wSum
-                sqrt(variance)
-            } else null
-
-            val healthPct = (meanMah / designCapacityMah * 100.0).coerceIn(0.0, 120.0)
-            val confidence = when {
-                valid.size >= 3 && totalDelta >= 150 && (stdDev == null || stdDev / meanMah < 0.08) -> Confidence.HIGH
-                valid.size >= 1 && totalDelta >= 35 -> Confidence.MEDIUM
-                else -> Confidence.LOW
+            val tempW = when {
+                r.avgTempC in 18.0..38.0 -> 1.0
+                r.avgTempC in 10.0..43.0 -> 0.75
+                else -> 0.45
             }
-            val topSource = valid.groupBy { it.source }.maxByOrNull { it.value.size }?.key ?: "counter_ols"
-            val multNote = if (capMult > 1.0) " (×${capMult.toInt()} dual-cell)" else ""
-            val formula = "${meanMah.roundToInt()} ÷ $designCapacityMah × 100 = %.1f%%$multNote".format(healthPct)
-            return BatteryHealthEstimate(
-                measuredFullMah = meanMah,
-                healthPct = healthPct,
-                designCapacityMah = designCapacityMah,
-                confidence = confidence,
-                stdDevMah = stdDev,
-                totalDeltaSoc = totalDelta,
-                readingCount = valid.size,
-                primarySource = topSource,
-                formulaText = formula,
-                systemSohPct = systemSohPct,
-                diffFromSystemPct = systemSohPct?.let { healthPct - it },
-            )
+            val r2W = r.rSquared?.coerceIn(0.4, 1.0) ?: 0.85
+            val w = socW * srcW * tempW * r2W
+            totalDelta += r.deltaSoc
+            wSum += w
+            wqSum += w * r.measuredFullMah
+            w
         }
+        val meanMah = wqSum / wSum
+        val stdDev = if (valid.size >= 2) {
+            val variance = valid.indices.sumOf { i ->
+                weights[i] * (valid[i].measuredFullMah - meanMah).pow(2)
+            } / wSum
+            sqrt(variance)
+        } else null
 
-        // Fallback: single-point live charge counter scaled with topology multiplier
-        if (liveRawCounterUah != null && liveRawCounterUah > 0 && liveLevelPct != null && liveLevelPct >= 15) {
-            val scaledCounterMah = (liveRawCounterUah / 1000.0) * capMult
-            val impliedFull = scaledCounterMah / (liveLevelPct / 100.0)
-            val pct = impliedFull / designCapacityMah * 100.0
-            if (pct in 25.0..125.0) {
-                val multText = if (capMult > 1.0) " × ${capMult.toInt()}" else ""
-                val formula = "(${(liveRawCounterUah / 1000.0).roundToInt()}$multText ÷ %.2f) ÷ $designCapacityMah × 100 = %.1f%%"
-                    .format(liveLevelPct / 100.0, pct)
-                return BatteryHealthEstimate(
-                    measuredFullMah = impliedFull,
-                    healthPct = pct,
-                    designCapacityMah = designCapacityMah,
-                    confidence = Confidence.LOW,
-                    stdDevMah = null,
-                    totalDeltaSoc = 0,
-                    readingCount = 0,
-                    primarySource = "live_counter",
-                    formulaText = formula,
-                    systemSohPct = systemSohPct,
-                    diffFromSystemPct = systemSohPct?.let { pct - it },
-                )
-            }
+        val healthPct = (meanMah / designCapacityMah * 100.0).coerceIn(0.0, 120.0)
+        val confidence = when {
+            valid.size >= 3 && (stdDev == null || stdDev / meanMah < 0.06) -> Confidence.HIGH
+            else -> Confidence.MEDIUM
         }
-
-        // Last resort: system-reported SoH
-        if (systemSohPct != null && systemSohPct in 1..100) {
-            val fullMah = designCapacityMah * systemSohPct / 100.0
-            return BatteryHealthEstimate(
-                measuredFullMah = fullMah,
-                healthPct = systemSohPct.toDouble(),
-                designCapacityMah = designCapacityMah,
-                confidence = Confidence.MEDIUM,
-                stdDevMah = null,
-                totalDeltaSoc = 0,
-                readingCount = 0,
-                primarySource = "system_soh",
-                formulaText = "System SoH = $systemSohPct% (${fullMah.roundToInt()} ÷ $designCapacityMah mAh)",
-                systemSohPct = systemSohPct,
-                diffFromSystemPct = 0.0,
-            )
-        }
-        return null
+        val topSource = valid.groupBy { it.source }.maxByOrNull { it.value.size }?.key ?: "counter_ols"
+        val multNote = if (capMult > 1.0) " (×${capMult.toInt()} dual-cell)" else ""
+        val formula = "${meanMah.roundToInt()} ÷ $designCapacityMah × 100 = %.1f%%$multNote".format(healthPct)
+        return BatteryHealthEstimate(
+            measuredFullMah = meanMah,
+            healthPct = healthPct,
+            designCapacityMah = designCapacityMah,
+            confidence = confidence,
+            stdDevMah = stdDev,
+            totalDeltaSoc = totalDelta,
+            readingCount = valid.size,
+            primarySource = topSource,
+            formulaText = formula,
+            systemSohPct = systemSohPct,
+            diffFromSystemPct = systemSohPct?.let { healthPct - it },
+        )
     }
 
     /**

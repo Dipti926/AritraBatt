@@ -557,6 +557,19 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
             TextButton(onClick = vm::sendMorningReportPreview) {
                 Text("Preview Report Now", color = tokens.amber)
             }
+            val calReminderOn by vm.calibrationReminderEnabled.collectAsState()
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = tokens.cardBorder)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Weekly Health Calibration Reminder", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Reminds once a week to charge from below 15% to 100% (≥85%) so Real Battery Health stays accurate. Zero extra wakeups.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = calReminderOn, onCheckedChange = vm::setCalibrationReminderEnabled)
+            }
         }
 
         // --- APPEARANCE (Material 3 Expressive Theme Selector) ---

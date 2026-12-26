@@ -60,16 +60,50 @@ class BatteryMathTest {
     }
 
     @Test
-    fun weightedHealthFavorsLargeDeltaSocOlsReadings() {
-        val readings = listOf(
-            HealthReading(1, 1000L, 10, 90, 5200.0, 4160.0, 30.0, 0.99, "counter_ols", 2.0), // huge weight (Δ80)
-            HealthReading(2, 2000L, 70, 85, 4500.0, 675.0, 42.0, 0.70, "coulomb_integral", 2.0), // tiny weight (Δ15, hot)
+    fun estimateHealth_onlyUsesQualifyingFullChargesAndRejectsPartialOrMismatched() {
+        val topo2S = BatteryTopologyDetector.detect(
+            TopologyInput(model = "I2401", levelPct = 50, voltageMv = 4000, chargeCounterUah = 1_400_000L),
         )
-        val est = BatteryMath.estimateHealth(readings, designCapacityMah = 6000, systemSohPct = 87)
+        val readings = listOf(
+            // Valid full charge: 10% -> 100% (Δ90%), matching 2S multiplier
+            HealthReading(1, 1000L, 10, 100, 5820.0, 5238.0, 31.0, 0.99, "counter_ols", 2.0),
+            // Partial quick top-up: 70% -> 90% (Δ20%) — MUST be ignored!
+            HealthReading(2, 2000L, 70, 90, 2636.0, 527.0, 35.0, 0.80, "counter_ols", 2.0),
+            // Legacy wrong multiplier (1.0 on a 2S pack) — MUST be ignored!
+            HealthReading(3, 3000L, 8, 100, 2900.0, 2668.0, 30.0, 0.98, "counter_ols", 1.0),
+            // Partial discharge test — MUST be ignored!
+            HealthReading(4, 4000L, 90, 10, 5100.0, 4080.0, 29.0, null, "discharge_test", 2.0),
+        )
+        val est = BatteryMath.estimateHealth(
+            readings = readings,
+            designCapacityMah = 6000,
+            topology = topo2S,
+            systemSohPct = 100,
+        )
         assertNotNull(est)
-        assertTrue("Expected estimate close to 5200, got ${est!!.measuredFullMah}", est.measuredFullMah > 5150.0)
+        assertEquals(1, est!!.readingCount)
+        assertEquals(5820.0, est.measuredFullMah, 1.0)
+        assertEquals(97.0, est.healthPct, 0.1)
         assertEquals(Confidence.MEDIUM, est.confidence)
-        assertEquals(86.5, est.healthPct, 1.0)
+
+        // When only partial top-ups exist, health MUST return null (never fall back to live counter/fake reading)
+        val partialOnly = listOf(readings[1], readings[2], readings[3])
+        val none = BatteryMath.estimateHealth(
+            readings = partialOnly,
+            designCapacityMah = 6000,
+            liveRawCounterUah = 1_300_000L,
+            liveLevelPct = 50,
+            topology = topo2S,
+            systemSohPct = 100,
+        )
+        org.junit.Assert.assertNull(none)
+
+        // Weekly calibration reminder checks
+        val weekMs = BatteryMath.WEEKLY_CALIBRATION_INTERVAL_MS
+        assertTrue(BatteryMath.isWeeklyCalibrationReminderDue(nowTs = weekMs + 1000L, lastCalibrationTs = 0L, lastReminderTs = 0L))
+        org.junit.Assert.assertFalse(BatteryMath.isWeeklyCalibrationReminderDue(nowTs = weekMs + 1000L, lastCalibrationTs = 2000L, lastReminderTs = 0L))
+        org.junit.Assert.assertFalse(BatteryMath.isWeeklyCalibrationReminderDue(nowTs = weekMs + 1000L, lastCalibrationTs = 0L, lastReminderTs = 2000L))
+        assertTrue(BatteryMath.isWeeklyCalibrationReminderDue(nowTs = 2 * weekMs, lastCalibrationTs = 1000L, lastReminderTs = 2000L))
     }
 
     @Test

@@ -459,7 +459,7 @@ fun ForensicsScreen(
 }
 
 @Composable
-private fun DozeLogCard(
+internal fun DozeLogCard(
     dozeSnap: pl.foxsoftware.batterywatch.domain.DeviceIdleSnapshot,
     sessions: List<pl.foxsoftware.batterywatch.data.DozeSessionRecord>,
     events: List<pl.foxsoftware.batterywatch.data.DozeEventRecord>,

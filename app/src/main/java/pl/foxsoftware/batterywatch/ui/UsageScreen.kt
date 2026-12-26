@@ -45,7 +45,7 @@ import java.util.Locale
 
 @Composable
 fun UsageScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
-    var subTab by rememberSaveable { mutableIntStateOf(0) } // 0=Forensics, 1=Apps, 2=Overview, 3=Diagnosis, 4=History
+    var subTab by rememberSaveable { mutableIntStateOf(0) } // 0=Forensics, 1=Doze, 2=Apps, 3=Overview, 4=Diagnosis, 5=History
     var selectedApp by remember { mutableStateOf<AppControlTarget?>(null) }
     val tokens = LocalBatteryTokens.current
 
@@ -54,14 +54,15 @@ fun UsageScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
             Text(
                 when (subTab) {
                     0 -> "Energy Forensics"
-                    1 -> "App Control"
+                    1 -> "Doze & Wakeups"
+                    2 -> "App Control"
                     else -> "Usage"
                 },
                 style = MaterialTheme.typography.headlineLarge,
             )
             Spacer(Modifier.height(8.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Forensics", "Apps", "Overview", "Diagnosis", "History").forEachIndexed { idx, label ->
+                listOf("Forensics", "Doze", "Apps", "Overview", "Diagnosis", "History").forEachIndexed { idx, label ->
                     FilterChip(
                         selected = subTab == idx,
                         onClick = { subTab = idx },
@@ -78,9 +79,10 @@ fun UsageScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
         AnimatedContent(targetState = subTab, label = "usage_subtab") { tab ->
             when (tab) {
                 0 -> ForensicsScreen(vm, onOpenApp = { selectedApp = it })
-                1 -> AppManagerTab(vm, onOpenApp = { selectedApp = it })
-                2 -> UsageOverview(vm, onAction, onOpenApp = { selectedApp = it })
-                3 -> DiagnosisScreen(vm, onAction)
+                1 -> DozeDetailScreen(vm, onOpenApp = { selectedApp = it })
+                2 -> AppManagerTab(vm, onOpenApp = { selectedApp = it })
+                3 -> UsageOverview(vm, onAction, onOpenApp = { selectedApp = it })
+                4 -> DiagnosisScreen(vm, onAction)
                 else -> HistoryScreen(vm)
             }
         }

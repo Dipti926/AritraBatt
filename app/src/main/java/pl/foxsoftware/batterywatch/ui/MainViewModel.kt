@@ -177,6 +177,8 @@ data class TelemetryState(
     val probing: Boolean = false,
     val appCountedCycles: Double = 0.0,
     val appCountSinceTs: Long = 0L,
+    val systemSohPct: Int? = null,
+    val lastFullChargeCalibrationTs: Long = 0L,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -385,10 +387,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     throttledMins += summary.throttledMinutes
 
                     val endTs = session.endTs ?: session.startTs
-                    val deltaSoc = summary.endLevel - summary.startLevel
                     val estCap = summary.estimatedCapacityMah
-                    if (deltaSoc >= 15 && estCap != null && endTs !in existingTs) {
-                        val ols = BatteryMath.olsCapacity(samples, topology.capacityMultiplier, minDeltaSoc = 15)
+                    val qualifiesFull = BatteryMath.isQualifyingFullChargeSession(summary.startLevel, summary.endLevel)
+                    if (qualifiesFull && estCap != null && endTs !in existingTs) {
+                        val ols = BatteryMath.olsCapacity(samples, topology.capacityMultiplier, minDeltaSoc = BatteryMath.FULL_CHARGE_MIN_DELTA_SOC)
                         healthDb.saveReading(
                             HealthReading(
                                 timestamp = endTs,
@@ -406,6 +408,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 topologyMultiplier = topology.capacityMultiplier,
                             ),
                         )
+                        if (endTs > appPrefs.lastFullChargeCalibrationTs) {
+                            appPrefs.lastFullChargeCalibrationTs = endTs
+                        }
                     }
                 }
             }
@@ -413,6 +418,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val allReadings = healthDb.readings(limit = 60)
             val tests = healthDb.chargerTests(limit = 30)
             val systemSoh = charger.stateOfHealthPct ?: sysfs.stateOfHealthPct
+
+            // Sync last calibration timestamp from any valid qualifying reading already stored
+            val latestQualTs = allReadings
+                .filter { BatteryMath.isQualifyingFullCharge(it) }
+                .maxOfOrNull { it.timestamp } ?: 0L
+            if (latestQualTs > appPrefs.lastFullChargeCalibrationTs) {
+                appPrefs.lastFullChargeCalibrationTs = latestQualTs
+            }
 
             val healthEstimate = BatteryMath.estimateHealth(
                 readings = allReadings,
@@ -455,6 +468,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 probing = false,
                 appCountedCycles = appCycles,
                 appCountSinceTs = appPrefs.appCountSinceTs,
+                systemSohPct = systemSoh,
+                lastFullChargeCalibrationTs = appPrefs.lastFullChargeCalibrationTs,
             )
         }
         _telemetry.value = result
@@ -506,32 +521,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshTelemetry(probeSysfs = false)
     }
 
-    fun captureLiveCalibrationReading() = viewModelScope.launch {
-        val live = reader.live()
-        val topo = _telemetry.value.topology
-        val counter = live.chargeCounterUah
-        if (counter == null || counter <= 0 || live.levelPct < 20) {
-            _message.value = "Need battery level ≥ 20% and valid charge counter"
-            return@launch
-        }
-        val fullMah = topo.correctedChargeMah(counter) / (live.levelPct / 100.0)
-        withContext(Dispatchers.IO) {
-            healthDb.saveReading(
-                HealthReading(
-                    timestamp = live.timestamp,
-                    startLevelPct = 0,
-                    endLevelPct = live.levelPct,
-                    measuredFullMah = fullMah,
-                    mahAdded = topo.correctedChargeMah(counter),
-                    avgTempC = live.temperatureC,
-                    rSquared = null,
-                    source = "counter_delta",
-                    topologyMultiplier = topo.capacityMultiplier,
-                ),
-            )
-        }
-        _message.value = "Saved calibration reading: %,d mAh".format(fullMah.toInt())
-        refreshTelemetry(probeSysfs = false)
+    private val _calibrationReminderEnabled = MutableStateFlow(appPrefs.calibrationReminderEnabled)
+    val calibrationReminderEnabled: StateFlow<Boolean> = _calibrationReminderEnabled.asStateFlow()
+
+    fun setCalibrationReminderEnabled(enabled: Boolean) {
+        appPrefs.calibrationReminderEnabled = enabled
+        _calibrationReminderEnabled.value = enabled
+        _message.value = if (enabled) "Weekly health calibration reminder enabled" else "Weekly health calibration reminder disabled"
+    }
+
+    fun captureLiveCalibrationReading() {
+        _message.value = "Discharge below 15% and charge to 100% (≥85%) to record a valid health reading. Quick top-ups are ignored."
     }
 
     // --- Interactive Charger & Cable Benchmark ---

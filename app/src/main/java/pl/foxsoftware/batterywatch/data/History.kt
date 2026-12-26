@@ -138,6 +138,9 @@ class HistoryWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         runCatching {
             pl.foxsoftware.batterywatch.doze.DozeNotifier.maybeSendMorningReport(applicationContext)
         }
+        runCatching {
+            pl.foxsoftware.batterywatch.doze.DozeNotifier.maybeSendWeeklyCalibrationReminder(applicationContext)
+        }
         return Result.success()
     }
 

@@ -35,9 +35,11 @@ object DozeNotifier {
 
     const val CHANNEL_ALERTS = "doze_alerts"
     const val CHANNEL_MORNING = "morning_report"
+    const val CHANNEL_CALIBRATION = "calibration_reminder"
     private const val GROUP_ALERTS = "aritrabatt_alerts"
     private const val ALERT_DOZE_OFF_ID = 213
     private const val MORNING_REPORT_ID = 214
+    private const val CALIBRATION_REMINDER_ID = 215
     private const val DOZE_OFF_COOLDOWN_MS = 15 * 60_000L
 
     fun createChannels(context: Context) {
@@ -59,6 +61,16 @@ object DozeNotifier {
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
                 description = "Detailed overnight battery drain, Deep Doze time, wakelocks & background apps"
+                setShowBadge(false)
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_CALIBRATION,
+                "Weekly Health Calibration Reminder",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = "Reminds once a week to charge from below 15% to 100% (≥85%) for accurate battery health"
                 setShowBadge(false)
             },
         )
@@ -198,6 +210,50 @@ object DozeNotifier {
         if (!forcePreview) {
             dozePrefs.lastMorningReportDay = dayKey
         }
+        return true
+    }
+
+    /**
+     * Reminds the user once per week (during daytime 08:00–20:59, zero extra wakeups) to perform a
+     * full <15% -> 100% (>=85%) calibration charge for accurate Real Battery Health.
+     */
+    fun maybeSendWeeklyCalibrationReminder(context: Context): Boolean {
+        val appPrefs = BatteryAppPrefs(context)
+        if (!appPrefs.calibrationReminderEnabled) return false
+
+        val cal = Calendar.getInstance()
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        if (hour !in 8..20) return false
+
+        val now = System.currentTimeMillis()
+        if (!pl.foxsoftware.batterywatch.domain.BatteryMath.isWeeklyCalibrationReminderDue(
+                nowTs = now,
+                lastCalibrationTs = appPrefs.lastFullChargeCalibrationTs,
+                lastReminderTs = appPrefs.lastCalibrationReminderTs,
+            )
+        ) {
+            return false
+        }
+
+        createChannels(context)
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+        val openHealth = PendingIntent.getActivity(
+            context, 216,
+            Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, 0),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val body = "Discharge below 15% and charge uninterrupted to 100% (≥85%) so Real Battery Health stays accurate. Quick top-ups are ignored."
+        val n = Notification.Builder(context, CHANNEL_CALIBRATION)
+            .setSmallIcon(R.drawable.ic_tab_health)
+            .setContentTitle("Weekly battery health calibration")
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setGroup(GROUP_ALERTS)
+            .setAutoCancel(true)
+            .setContentIntent(openHealth)
+            .build()
+        runCatching { nm.notify(CALIBRATION_REMINDER_ID, n) }
+        appPrefs.lastCalibrationReminderTs = now
         return true
     }
 }
