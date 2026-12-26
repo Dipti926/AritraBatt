@@ -191,4 +191,8 @@ object DozeStatsAnalyzer {
     }
 
     fun pctInt(value: Double): String = "${value.roundToInt().coerceIn(0, 100)}%"
+
+    /** Formats screen-off share and mAh safely without passing an interpolated `%` into String.format. */
+    fun formatOffSummary(pct: Double, mah: Double): String =
+        "${pctInt(pct)} off · " + String.format(java.util.Locale.US, "%.0f mAh", mah)
 }

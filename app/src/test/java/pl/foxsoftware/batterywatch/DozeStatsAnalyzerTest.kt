@@ -87,5 +87,7 @@ class DozeStatsAnalyzerTest {
         assertEquals(19, summary.culprits.first().partialWakelockCount)
         assertEquals(1, summary.culprits.first().dozeResistCount)
         assertTrue(summary.culprits.first().topWakelockTags.contains("WakeTagA"))
+        assertEquals("75% off · 120 mAh", DozeStatsAnalyzer.formatOffSummary(summary.deepPctOfScreenOff, summary.deepMah))
+        assertEquals("0% off · 0 mAh", DozeStatsAnalyzer.formatOffSummary(0.0, 0.0))
     }
 }

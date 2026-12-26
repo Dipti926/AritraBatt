@@ -325,7 +325,7 @@ object BatteryMath {
         }
         val topSource = valid.groupBy { it.source }.maxByOrNull { it.value.size }?.key ?: "counter_ols"
         val multNote = if (capMult > 1.0) " (×${capMult.toInt()} dual-cell)" else ""
-        val formula = "${meanMah.roundToInt()} ÷ $designCapacityMah × 100 = %.1f%%$multNote".format(healthPct)
+        val formula = "${meanMah.roundToInt()} ÷ $designCapacityMah × 100 = " + "%.1f%%".format(healthPct) + multNote
         return BatteryHealthEstimate(
             measuredFullMah = meanMah,
             healthPct = healthPct,

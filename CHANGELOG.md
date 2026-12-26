@@ -5,6 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.91] - 2026-12-26
+
+### Fixed
+- **Crash on Opening `Usage → Doze` Page**: Fixed an immediate `UnknownFormatConversionException` force-close when opening the **Doze** tab with live `batterystats` data. The 3 state summary cards (`Deep Doze`, `Light Doze`, `Awake (Off)`) interpolated a `%` string (e.g. `"83%"`) directly into `.format()`, which Java's formatter interpreted as an invalid `% ` specifier. Replaced with pure-Kotlin, unit-tested `DozeStatsAnalyzer.formatOffSummary()` and audited the entire codebase for similar format-string crashes (hardening `BatteryMath` and `BatteryStatsScaler` as well).
+- **`Forensics` & `Doze` Card Layout Polish**: Switched the 4-segment bar legend in `Forensics` to a clean **2×2 grid** so percentages no longer truncate (`Deep 8…`, `Awake …`), tightened summary card typography so `mAh` and durations stay on a single line, added non-breaking `%/h` formatting so units don't split across lines, and ensured the `Doze` header status pill never squeezes the **Refresh** button.
+
+### Verification
+- All **111 unit tests passing** (including new `DozeStatsAnalyzer.formatOffSummary()` assertions).
+- Signed with the **permanent release signing key** (SHA-256 `8b195d9b…0ea5`) so `v1.91` installs smoothly right over `v1.90` with zero uninstall.
+- Zero `INTERNET` permission — 100% on-device telemetry and math.
+
 ## [1.90] - 2026-12-26
 
 ### Fixed

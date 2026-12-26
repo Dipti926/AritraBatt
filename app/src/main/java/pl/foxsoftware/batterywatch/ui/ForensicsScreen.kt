@@ -153,11 +153,15 @@ fun ForensicsScreen(
                 Box(Modifier.weight(wOn).height(14.dp).background(tokens.infoBlue))
             }
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LegendDot("Deep ${ForensicsEngine.pctText(bd.deepSleepSharePct)}", tokens.good, Modifier.weight(1f))
-                LegendDot("Light ${ForensicsEngine.pctText(bd.lightDozeSharePct)}", tokens.warning, Modifier.weight(1f))
-                LegendDot("Awake ${ForensicsEngine.pctText(bd.screenOffAwakeSharePct)}", tokens.danger, Modifier.weight(1f))
-                LegendDot("Screen ${ForensicsEngine.pctText(bd.screenOnSharePct)}", tokens.infoBlue, Modifier.weight(1f))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LegendDot("Deep ${ForensicsEngine.pctText(bd.deepSleepSharePct)}", tokens.good, Modifier.weight(1f))
+                    LegendDot("Light ${ForensicsEngine.pctText(bd.lightDozeSharePct)}", tokens.warning, Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LegendDot("Awake ${ForensicsEngine.pctText(bd.screenOffAwakeSharePct)}", tokens.danger, Modifier.weight(1f))
+                    LegendDot("Screen ${ForensicsEngine.pctText(bd.screenOnSharePct)}", tokens.infoBlue, Modifier.weight(1f))
+                }
             }
             diagnosis.mahCalibrationNote?.let { note ->
                 Spacer(Modifier.height(8.dp))
@@ -168,19 +172,19 @@ fun ForensicsScreen(
             // 3 summary metric boxes
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NestedBox(Modifier.weight(1f)) {
-                    Text("Total Drain", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("%.0f mAh".format(bd.totalDrainMah), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                    Text("%.1f%% cap".format(bd.totalDrainMah / designMah * 100.0), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Total Drain", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    Text("%.0f mAh".format(bd.totalDrainMah), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                    Text("%.1f%% cap".format(bd.totalDrainMah / designMah * 100.0), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 NestedBox(Modifier.weight(1f)) {
-                    Text("Screen-Off", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("%.0f mAh".format(bd.screenOffDrainMah), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = tokens.amber)
-                    Text("Deep " + "%.0f".format(bd.deepSleepDrainMah) + " mAh", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Screen-Off", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    Text("%.0f mAh".format(bd.screenOffDrainMah), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = tokens.amber, maxLines = 1)
+                    Text("Deep " + "%.0f".format(bd.deepSleepDrainMah) + " mAh", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 NestedBox(Modifier.weight(1f)) {
-                    Text("Off Awake", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(formatDurationCompact(bd.screenOffAwakeMs), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = tokens.danger)
-                    Text("Doze OFF", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Off Awake", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    Text(formatDurationCompact(bd.screenOffAwakeMs), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = tokens.danger, maxLines = 1)
+                    Text("Doze OFF", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
             }
 
@@ -191,7 +195,7 @@ fun ForensicsScreen(
             Spacer(Modifier.height(4.dp))
             MetricRow(
                 "Deep Sleep (Doze ON)",
-                "%.0f mAh · %.2f%%/h".format(bd.deepSleepDrainMah, bd.deepSleepPctPerHour),
+                "%.0f mAh · %.2f%%/\u2060h".format(bd.deepSleepDrainMah, bd.deepSleepPctPerHour),
                 sub = "${formatDurationCompact(bd.deepSleepMs)} · avg " + "%.1f mA".format(bd.deepSleepMaAvg),
                 valueColor = tokens.good,
             )
@@ -203,13 +207,13 @@ fun ForensicsScreen(
             )
             MetricRow(
                 "Screen-Off Awake (Doze OFF)",
-                "%.0f mAh · %.2f%%/h".format(bd.screenOffAwakeDrainMah, bd.screenOffAwakePctPerHour),
+                "%.0f mAh · %.2f%%/\u2060h".format(bd.screenOffAwakeDrainMah, bd.screenOffAwakePctPerHour),
                 sub = "${formatDurationCompact(bd.screenOffAwakeMs)} · avg " + "%.1f mA".format(bd.screenOffAwakeMaAvg),
                 valueColor = tokens.danger,
             )
             MetricRow(
                 "Screen On",
-                "%.0f mAh · %.1f%%/h".format(bd.screenOnDrainMah, bd.screenOnPctPerHour),
+                "%.0f mAh · %.1f%%/\u2060h".format(bd.screenOnDrainMah, bd.screenOnPctPerHour),
                 sub = "${formatDurationCompact(bd.screenOnMs)} · avg " + "%.0f mA".format(bd.screenOnMaAvg),
                 valueColor = tokens.infoBlue,
             )

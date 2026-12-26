@@ -74,8 +74,8 @@ object BatteryStatsScaler {
                 val targetMah = (midPct / 100.0) * packCap
                 val f = (targetMah / raw.dischargeMah).coerceIn(0.4, 5.0)
                 val why = if (topology.isDualCell) "2S / OEM HAL" else "OEM HAL"
-                f to "Calibrated ×%.2f to match %.0f%% of %,d mAh ($why reported %.0f mAh)".format(
-                    f, midPct, packCap, raw.dischargeMah,
+                f to "Calibrated ×%.2f to match %.0f%% of %,d mAh (%s reported %.0f mAh)".format(
+                    f, midPct, packCap, why, raw.dischargeMah,
                 )
             }
             topology.isDualCell && topology.capacityMultiplier > 1.0 -> {

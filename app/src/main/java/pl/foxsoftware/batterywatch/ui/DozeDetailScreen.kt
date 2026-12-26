@@ -79,6 +79,7 @@ fun DozeDetailScreen(
                 if (shizuku.granted) "Live: ${dozeSnap.modeLabel}" else "Grant Shizuku for Full Doze Data",
                 if (shizuku.granted) (if (dozeSnap.isDeepDoze) tokens.good else tokens.infoBlue) else tokens.warning,
                 if (shizuku.granted) (if (dozeSnap.isDeepDoze) tokens.goodContainer else tokens.nestedSurface) else tokens.warningContainer,
+                modifier = Modifier.weight(1f, fill = false),
             )
             Spacer(Modifier.weight(1f))
             if (diagnosis.loading) {
@@ -92,7 +93,7 @@ fun DozeDetailScreen(
                 },
                 enabled = !diagnosis.loading,
                 shape = RoundedCornerShape(12.dp),
-            ) { Text("Refresh") }
+            ) { Text("Refresh", maxLines = 1) }
         }
 
         if (report == null) {
@@ -155,32 +156,34 @@ fun DozeDetailScreen(
             val wLight = summary.lightPctOfTotal.toFloat().coerceAtLeast(if (summary.lightDozeMs > 0) 0.5f else 0f)
             val wAwake = summary.awakePctOfTotal.toFloat().coerceAtLeast(if (summary.awakeMs > 0) 0.5f else 0f)
             val wOn = summary.screenOnPctOfTotal.toFloat().coerceAtLeast(if (summary.screenOnMs > 0) 0.5f else 0f)
-            Row(
-                Modifier.fillMaxWidth().height(14.dp).clip(CircleShape),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                if (wDeep > 0f) Box(Modifier.weight(wDeep).height(14.dp).background(tokens.good))
-                if (wLight > 0f) Box(Modifier.weight(wLight).height(14.dp).background(tokens.warning))
-                if (wAwake > 0f) Box(Modifier.weight(wAwake).height(14.dp).background(tokens.danger))
-                if (wOn > 0f) Box(Modifier.weight(wOn).height(14.dp).background(tokens.infoBlue))
+            if (wDeep + wLight + wAwake + wOn > 0f) {
+                Row(
+                    Modifier.fillMaxWidth().height(14.dp).clip(CircleShape),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (wDeep > 0f) Box(Modifier.weight(wDeep).height(14.dp).background(tokens.good))
+                    if (wLight > 0f) Box(Modifier.weight(wLight).height(14.dp).background(tokens.warning))
+                    if (wAwake > 0f) Box(Modifier.weight(wAwake).height(14.dp).background(tokens.danger))
+                    if (wOn > 0f) Box(Modifier.weight(wOn).height(14.dp).background(tokens.infoBlue))
+                }
+                Spacer(Modifier.height(12.dp))
             }
-            Spacer(Modifier.height(12.dp))
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NestedBox(Modifier.weight(1f)) {
-                    Text("Deep Doze", style = MaterialTheme.typography.labelSmall, color = tokens.good, fontWeight = FontWeight.SemiBold)
-                    Text(formatDurationCompact(summary.deepDozeMs), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                    Text("${DozeStatsAnalyzer.pctInt(summary.deepPctOfScreenOff)} off · %.0f mAh".format(summary.deepMah), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Deep Doze", style = MaterialTheme.typography.labelSmall, color = tokens.good, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(formatDurationCompact(summary.deepDozeMs), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(DozeStatsAnalyzer.formatOffSummary(summary.deepPctOfScreenOff, summary.deepMah), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                 }
                 NestedBox(Modifier.weight(1f)) {
-                    Text("Light Doze", style = MaterialTheme.typography.labelSmall, color = tokens.warning, fontWeight = FontWeight.SemiBold)
-                    Text(formatDurationCompact(summary.lightDozeMs), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                    Text("${DozeStatsAnalyzer.pctInt(summary.lightPctOfScreenOff)} off · %.0f mAh".format(summary.lightMah), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Light Doze", style = MaterialTheme.typography.labelSmall, color = tokens.warning, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(formatDurationCompact(summary.lightDozeMs), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(DozeStatsAnalyzer.formatOffSummary(summary.lightPctOfScreenOff, summary.lightMah), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                 }
                 NestedBox(Modifier.weight(1f)) {
-                    Text("Awake (Off)", style = MaterialTheme.typography.labelSmall, color = tokens.danger, fontWeight = FontWeight.SemiBold)
-                    Text(formatDurationCompact(summary.awakeMs), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                    Text("${DozeStatsAnalyzer.pctInt(summary.awakePctOfScreenOff)} off · %.0f mAh".format(summary.awakeMah), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Awake (Off)", style = MaterialTheme.typography.labelSmall, color = tokens.danger, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(formatDurationCompact(summary.awakeMs), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(DozeStatsAnalyzer.formatOffSummary(summary.awakePctOfScreenOff, summary.awakeMah), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                 }
             }
             Spacer(Modifier.height(10.dp))
