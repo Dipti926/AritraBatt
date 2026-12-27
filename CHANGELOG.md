@@ -5,6 +5,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.10] - 2026-12-27
+
+### Fixed
+- **Accurate Bedtime → Morning Wake-Up Overnight Drain**: Fixed the bug where daytime/afternoon Doze naps (e.g. `3:08 PM`) were stitched together with late-night sleep (e.g. `12:27 AM`) into a fake overnight report.
+  - Added exact bedtime (`SCREEN_NON_INTERACTIVE` at night) → morning wake-up (`SCREEN_INTERACTIVE`, prioritizing `≥ 7:00 AM`) detection via zero-shell `UsageStatsManager.queryEvents()`, ignoring brief `<45s` clock-check glances during the night.
+  - Shifted the automatic morning delivery window to `07:00–13:59` local time and enforced `strictNightOnly = true` plus contiguous sleep-session clustering (never gluing disjoint afternoon and night sessions).
+  - Updated `BatteryMath.detectOvernightDrain()` with night-window filtering (`preferNightWindow = true`) across the morning report, main app, and Doze widget so daytime naps never skew overnight drain.
+- **Widget Picker Previews on OriginOS 7 & All Launchers**: Added both high-resolution transparent `android:previewImage` PNGs and `android:previewLayout` declarations to every widget so you see the real widget design before placing it (instead of a blank icon box).
+- **Cleaned `widget_health_desc` Resource Warning**: Marked `widget_health_desc` as `formatted="false"` in both English and Polish `strings.xml`.
+
+### Added
+- **Live Widget Customizer (`WidgetConfigActivity`)**: Customize every placed widget individually with a live dark/bright wallpaper preview, **Background Opacity slider (`0%` Glass → `100%` Solid AMOLED)**, **Text Color swatches** (White, Amber, Mint, Sky, Rose, Charcoal), and **Accent & Graph Color swatches** (Amber, Green, Blue, Coral, Violet). Reconfigurable anytime via `reconfigurable|configuration_optional`.
+- **New `AritraBatt · Drain Graph` Widget (`4×2`, resizable)**: Renders a smooth discharge curve since last unplugged directly inside the widget, plus **estimated time left**, **Screen-On Time (SoT) so far**, **estimated SoT left**, **drain rate (`%/h`)**, and **time off charger** — zero background polling, zero wakelocks, and full opacity/color customization.
+
+### Verification
+- All **116 unit tests passing** (including new `DrainStatsCalculatorTest` and bedtime→wakeup / afternoon-rejection tests in `OvernightReportTest`).
+- Signed with the **permanent release signing key** (SHA-256 `8b195d9b…0ea5`) so `v2.10` installs smoothly right over `v2.00`.
+- Zero `INTERNET` permission — 100% on-device telemetry and math.
+
 ## [2.00] - 2026-12-26
 
 ### Added

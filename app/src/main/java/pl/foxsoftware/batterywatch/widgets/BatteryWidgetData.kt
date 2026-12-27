@@ -170,6 +170,7 @@ object BatteryWidgetDataLoader {
             samples = samples,
             capacityMah = topo.designCapacityMah,
             minDurationHours = 3.0,
+            preferNightWindow = true,
         )
 
         val lastSession = runCatching { DozeDb(appContext).sessions(1).firstOrNull() }.getOrNull()
@@ -212,11 +213,29 @@ object WidgetUpdater {
         val liveIds = mgr.getAppWidgetIds(ComponentName(context, BatteryLiveWidgetProvider::class.java))
         val healthIds = mgr.getAppWidgetIds(ComponentName(context, BatteryHealthWidgetProvider::class.java))
         val dozeIds = mgr.getAppWidgetIds(ComponentName(context, DozeOvernightWidgetProvider::class.java))
-        if (liveIds.isEmpty() && healthIds.isEmpty() && dozeIds.isEmpty()) return
+        val graphIds = mgr.getAppWidgetIds(ComponentName(context, DrainGraphWidgetProvider::class.java))
+        if (liveIds.isEmpty() && healthIds.isEmpty() && dozeIds.isEmpty() && graphIds.isEmpty()) return
 
-        val snap = BatteryWidgetDataLoader.load(context)
-        if (liveIds.isNotEmpty()) BatteryLiveWidgetProvider.render(context, mgr, liveIds, snap)
-        if (healthIds.isNotEmpty()) BatteryHealthWidgetProvider.render(context, mgr, healthIds, snap)
-        if (dozeIds.isNotEmpty()) DozeOvernightWidgetProvider.render(context, mgr, dozeIds, snap)
+        if (liveIds.isNotEmpty() || healthIds.isNotEmpty() || dozeIds.isNotEmpty()) {
+            val snap = BatteryWidgetDataLoader.load(context)
+            if (liveIds.isNotEmpty()) BatteryLiveWidgetProvider.render(context, mgr, liveIds, snap)
+            if (healthIds.isNotEmpty()) BatteryHealthWidgetProvider.render(context, mgr, healthIds, snap)
+            if (dozeIds.isNotEmpty()) DozeOvernightWidgetProvider.render(context, mgr, dozeIds, snap)
+        }
+        if (graphIds.isNotEmpty()) {
+            DrainGraphWidgetProvider.renderAll(context, mgr, graphIds)
+        }
+    }
+
+    fun updateSingle(context: Context, appWidgetId: Int) {
+        val mgr = AppWidgetManager.getInstance(context) ?: return
+        val cls = mgr.getAppWidgetInfo(appWidgetId)?.provider?.className.orEmpty()
+        val ids = intArrayOf(appWidgetId)
+        when {
+            cls.contains("DrainGraph") -> DrainGraphWidgetProvider.renderAll(context, mgr, ids)
+            cls.contains("DozeOvernight") -> DozeOvernightWidgetProvider.render(context, mgr, ids, BatteryWidgetDataLoader.load(context))
+            cls.contains("BatteryHealth") -> BatteryHealthWidgetProvider.render(context, mgr, ids, BatteryWidgetDataLoader.load(context))
+            else -> BatteryLiveWidgetProvider.render(context, mgr, ids, BatteryWidgetDataLoader.load(context))
+        }
     }
 }

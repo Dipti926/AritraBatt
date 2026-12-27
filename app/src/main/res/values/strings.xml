@@ -383,7 +383,9 @@
     <string name="widget_live_name">AritraBatt · Live</string>
     <string name="widget_live_desc">Compact live battery %, power (W), current (mA), pack voltage and temperature. Zero background polling.</string>
     <string name="widget_health_name">AritraBatt · Health</string>
-    <string name="widget_health_desc">Strict &lt;15% → 100% calibrated battery health, dual-cell topology badge (2S/1S), level and temperature.</string>
+    <string name="widget_health_desc" formatted="false">Strict &lt;15% → 100% calibrated battery health, dual-cell topology badge (2S/1S), level and temperature.</string>
     <string name="widget_doze_name">AritraBatt · Doze</string>
     <string name="widget_doze_desc">EnforceDoze status, overnight drain rate and last recorded Doze session. Zero background polling.</string>
+    <string name="widget_graph_name">AritraBatt · Drain Graph</string>
+    <string name="widget_graph_desc">Battery drain curve since unplugged, Screen-On Time so far, estimated time left and remaining SoT.</string>
 </resources>

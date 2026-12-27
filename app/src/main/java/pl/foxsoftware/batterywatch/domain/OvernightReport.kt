@@ -42,13 +42,16 @@ data class OvernightReportInput(
     val clockFormatter: (Long) -> String,
     val minWindowMs: Long = 3 * 3_600_000L,
     val allowShortPreview: Boolean = false,
+    /** When true, strictly reject disjoint daytime/afternoon sessions and anchor to real night sleep. */
+    val strictNightOnly: Boolean = false,
+    val zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
 )
 
 /** Builds the detailed morning overnight report without any Android dependencies or wakeups. */
 object OvernightReportBuilder {
 
-    /** Local morning delivery window (05:00–13:59) so reports arrive right after waking up. */
-    fun isMorningWindow(hourOfDay: Int): Boolean = hourOfDay in 5..13
+    /** Local morning delivery window (07:00–13:59) so reports arrive after actually waking up. */
+    fun isMorningWindow(hourOfDay: Int): Boolean = hourOfDay in 7..13
 
     fun formatDuration(ms: Long): String {
         val totalMin = (ms.coerceAtLeast(0L) / 60_000L)
@@ -61,6 +64,82 @@ object OvernightReportBuilder {
         }
     }
 
+    /**
+     * Groups sorted Doze sessions into contiguous sleep clusters (splitting whenever the screen was
+     * used for more than [maxGapMs] between sessions so afternoon naps never merge with night sleep).
+     */
+    fun clusterSessions(
+        sessions: List<DozeSessionRecord>,
+        maxGapMs: Long = 20 * 60_000L,
+    ): List<List<DozeSessionRecord>> {
+        if (sessions.isEmpty()) return emptyList()
+        val sorted = sessions.sortedBy { it.startTs }
+        val clusters = mutableListOf(mutableListOf(sorted.first()))
+        for (s in sorted.drop(1)) {
+            val prevEnd = clusters.last().maxOf { it.endTs }
+            if (s.startTs - prevEnd > maxGapMs) {
+                clusters += mutableListOf(s)
+            } else {
+                clusters.last() += s
+            }
+        }
+        return clusters
+    }
+
+    /**
+     * True when a sleep span looks like a real overnight sleep (started evening/night, woke morning).
+     */
+    fun isNightSpan(startTs: Long, endTs: Long, zone: java.time.ZoneId): Boolean {
+        val startHour = java.time.Instant.ofEpochMilli(startTs).atZone(zone).hour
+        val endHour = java.time.Instant.ofEpochMilli(endTs).atZone(zone).hour
+        val startedAtNight = startHour >= 19 || startHour < 5
+        val wokeInMorning = endHour in 4..13
+        val midTs = startTs + (endTs - startTs) / 2
+        val midHour = java.time.Instant.ofEpochMilli(midTs).atZone(zone).hour
+        return startedAtNight && wokeInMorning && (midHour >= 21 || midHour <= 7)
+    }
+
+    /**
+     * Finds the exact bedtime (last screen-off at night) → morning wake-up (first sustained
+     * screen-on in the morning, ignoring brief clock-check glances < [ignoreGlanceMs]) from raw
+     * `(timestamp, screenOn)` transitions.
+     */
+    fun findSleepWindowFromScreenEvents(
+        events: List<Pair<Long, Boolean>>,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+        minSleepMs: Long = 3 * 3_600_000L,
+        ignoreGlanceMs: Long = 45_000L,
+    ): Pair<Long, Long>? {
+        if (events.size < 2) return null
+        val sorted = events.sortedBy { it.first }
+        // Collapse brief screen-on glances (< ignoreGlanceMs) inside sleep so checking time at 3 AM
+        // doesn't split one real night into two short fragments.
+        val mergedOff = mutableListOf<Pair<Long, Long>>()
+        var offStart: Long? = null
+        var i = 0
+        while (i < sorted.size) {
+            val (ts, on) = sorted[i]
+            if (!on) {
+                if (offStart == null) offStart = ts
+            } else {
+                val start = offStart
+                if (start != null) {
+                    val next = sorted.getOrNull(i + 1)
+                    val isGlance = next != null && !next.second && (next.first - ts) <= ignoreGlanceMs
+                    if (!isGlance) {
+                        if (ts - start >= minSleepMs) mergedOff += start to ts
+                        offStart = null
+                    }
+                }
+            }
+            i++
+        }
+        val nightSpans = mergedOff.filter { (s, e) -> isNightSpan(s, e, zone) }
+        if (nightSpans.isEmpty()) return null
+        val after7 = nightSpans.filter { (_, e) -> java.time.Instant.ofEpochMilli(e).atZone(zone).hour >= 7 }
+        return after7.maxByOrNull { it.second - it.first } ?: nightSpans.maxByOrNull { it.second - it.first }
+    }
+
     fun build(input: OvernightReportInput): OvernightReport? {
         val fmtClock = input.clockFormatter
         val sessions = input.dozeSessions
@@ -68,12 +147,36 @@ object OvernightReportBuilder {
             .sortedBy { it.startTs }
 
         val history = input.historyOvernight
-        val totalSessionMs = sessions.sumOf { it.durationMs }
+        val clusters = clusterSessions(sessions)
+        val nightCluster = if (input.strictNightOnly) {
+            clusters
+                .filter { c -> isNightSpan(c.first().startTs, c.last().endTs, input.zone) }
+                .maxByOrNull { c -> c.last().endTs - c.first().startTs }
+        } else {
+            clusters.maxByOrNull { c -> c.last().endTs - c.first().startTs }
+        }
 
-        // Prefer DozeDb telemetry when we captured a meaningful night (or when previewing).
-        val useSessions = sessions.isNotEmpty() && (
-            totalSessionMs >= input.minWindowMs ||
-                (history != null && totalSessionMs >= 30 * 60_000L) ||
+        // Prefer sessions clipped to the exact bedtime→wakeup history window when available;
+        // otherwise use ONLY the single contiguous night cluster (never stitch afternoon + night!).
+        val clippedToHistory = if (history != null && sessions.isNotEmpty()) {
+            sessions.filter {
+                it.endTs >= history.startTs - 15 * 60_000L && it.startTs <= history.endTs + 15 * 60_000L
+            }
+        } else emptyList()
+
+        val activeCluster = when {
+            clippedToHistory.isNotEmpty() -> clippedToHistory
+            nightCluster != null -> nightCluster
+            else -> emptyList()
+        }
+
+        val activeSpanMs = if (activeCluster.isNotEmpty()) {
+            activeCluster.last().endTs - activeCluster.first().startTs
+        } else 0L
+
+        val useSessions = activeCluster.isNotEmpty() && (
+            activeSpanMs >= input.minWindowMs ||
+                (history != null && activeCluster.sumOf { it.durationMs } >= 30 * 60_000L) ||
                 input.allowShortPreview
             )
 
@@ -89,42 +192,37 @@ object OvernightReportBuilder {
         val deepMs: Long
         val lightOrOffMs: Long
         val source: String
+        val relevant: List<DozeSessionRecord>
 
         if (useSessions) {
-            // If a continuous history overnight window exists, clip sessions to it (with 15m slack)
-            // so earlier afternoon naps aren't merged into last night's sleep report.
-            val relevant = if (history != null) {
-                sessions.filter { it.endTs >= history.startTs - 15 * 60_000L && it.startTs <= history.endTs + 15 * 60_000L }
-                    .ifEmpty { sessions }
-            } else {
-                sessions
-            }
-
-            startTs = history?.startTs?.let { minOf(it, relevant.first().startTs) } ?: relevant.first().startTs
-            endTs = history?.endTs?.let { maxOf(it, relevant.last().endTs) } ?: relevant.last().endTs
-            val sessionDur = relevant.sumOf { it.durationMs }
-            durationMs = if (history != null) max(history.durationMs, sessionDur) else sessionDur
+            relevant = activeCluster
+            // Anchor strictly to the bedtime→morning wakeup window (wall-clock span, never disjoint sum).
+            startTs = history?.startTs ?: relevant.first().startTs
+            endTs = history?.endTs ?: relevant.last().endTs
+            durationMs = (endTs - startTs).coerceAtLeast(relevant.sumOf { it.durationMs })
 
             if (durationMs < input.minWindowMs && !input.allowShortPreview) return null
+            if (input.strictNightOnly && !isNightSpan(startTs, endTs, input.zone)) return null
 
-            val firstSess = relevant.first()
-            val lastSess = relevant.last()
-            startLevel = history?.startLevel ?: firstSess.startLevel
-            endLevel = history?.endLevel ?: lastSess.endLevel
+            startLevel = history?.startLevel ?: relevant.first().startLevel
+            endLevel = history?.endLevel ?: relevant.last().endLevel
             dropPct = max(0, startLevel - endLevel)
             val sessMah = relevant.sumOf { it.mahUsed.coerceAtLeast(0.0) }
             dropMah = when {
-                sessMah > 0.5 -> sessMah
                 history != null -> history.dropMah
+                sessMah > 0.5 -> sessMah
                 else -> dropPct / 100.0 * input.capacityMah.coerceAtLeast(1000)
             }
             deepMs = relevant
                 .filter { it.mode == "FORCED_DEEP" || it.mode == "DEEP" }
                 .sumOf { it.durationMs }
+                .coerceAtMost(durationMs)
             lightOrOffMs = (durationMs - deepMs).coerceAtLeast(0L)
             source = "doze_db"
         } else {
             val h = history!!
+            if (input.strictNightOnly && !isNightSpan(h.startTs, h.endTs, input.zone)) return null
+            relevant = emptyList()
             startTs = h.startTs
             endTs = h.endTs
             durationMs = h.durationMs
@@ -154,16 +252,14 @@ object OvernightReportBuilder {
         val maintenanceCount = windowEvents.count { it.eventType == "MAINTENANCE" }
         val autoCloseCount = windowEvents.count { it.eventType == "AUTO_CLOSE" }
 
-        val wakelocks = sessions
-            .filter { it.endTs >= startTs - 15 * 60_000L && it.startTs <= endTs + 15 * 60_000L }
+        val wakelocks = relevant
             .flatMap { it.breakerWakelocks.split(',') }
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
             .take(5)
 
-        val resistingApps = sessions
-            .filter { it.endTs >= startTs - 15 * 60_000L && it.startTs <= endTs + 15 * 60_000L }
+        val resistingApps = relevant
             .flatMap { it.resistingApps.split(',') }
             .map { it.trim() }
             .filter { it.isNotEmpty() }

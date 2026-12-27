@@ -1,139 +1,153 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/widget_bg_card"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:paddingLeft="16dp"
-    android:paddingTop="10dp"
-    android:paddingRight="14dp"
-    android:paddingBottom="10dp">
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/widget_bg_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_bg_card" />
 
     <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:orientation="vertical">
-
-        <TextView
-            android:id="@+id/widget_live_pct"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
-            android:includeFontPadding="false"
-            android:text="78%"
-            android:textColor="#FFFFFF"
-            android:textSize="30sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widget_live_status"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:background="@drawable/widget_pill_amber"
-            android:paddingLeft="8dp"
-            android:paddingTop="2dp"
-            android:paddingRight="8dp"
-            android:paddingBottom="2dp"
-            android:text="On Battery"
-            android:textColor="#FF9F0A"
-            android:textSize="10sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginLeft="12dp"
-        android:layout_weight="1"
-        android:orientation="horizontal">
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="16dp"
+        android:paddingTop="10dp"
+        android:paddingRight="14dp"
+        android:paddingBottom="10dp">
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginRight="6dp"
-            android:layout_weight="1"
-            android:background="@drawable/widget_bg_tile"
-            android:orientation="vertical"
-            android:padding="8dp">
+            android:orientation="vertical">
 
             <TextView
+                android:id="@+id/widget_live_pct"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="POWER"
-                android:textColor="#9E9EA8"
-                android:textSize="9sp"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:text="78%"
+                android:textColor="#FFFFFF"
+                android:textSize="30sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/widget_live_power"
+                android:id="@+id/widget_live_status"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:maxLines="1"
-                android:text="1.8 W"
+                android:layout_marginTop="3dp"
+                android:background="@drawable/widget_pill_amber"
+                android:paddingLeft="8dp"
+                android:paddingTop="2dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="2dp"
+                android:text="On Battery"
                 android:textColor="#FF9F0A"
-                android:textSize="13sp"
+                android:textSize="10sp"
                 android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_live_current"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:maxLines="1"
-                android:text="−313 mA"
-                android:textColor="#C8C8D2"
-                android:textSize="10sp" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginLeft="12dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_bg_tile"
-            android:orientation="vertical"
-            android:padding="8dp">
+            android:orientation="horizontal">
 
-            <TextView
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:text="PACK"
-                android:textColor="#9E9EA8"
-                android:textSize="9sp"
-                android:textStyle="bold" />
+                android:layout_marginRight="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_bg_tile"
+                android:orientation="vertical"
+                android:padding="8dp">
 
-            <TextView
-                android:id="@+id/widget_live_voltage"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:maxLines="1"
-                android:text="8.16 V"
-                android:textColor="#4DA3FF"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/widget_live_power_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="POWER"
+                    android:textColor="#9E9EA8"
+                    android:textSize="9sp"
+                    android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/widget_live_temp"
-                android:layout_width="wrap_content"
+                <TextView
+                    android:id="@+id/widget_live_power"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:maxLines="1"
+                    android:text="1.8 W"
+                    android:textColor="#FF9F0A"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_live_current"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:text="−313 mA"
+                    android:textColor="#C8C8D2"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:maxLines="1"
-                android:text="33.7 °C"
-                android:textColor="#C8C8D2"
-                android:textSize="10sp" />
+                android:layout_weight="1"
+                android:background="@drawable/widget_bg_tile"
+                android:orientation="vertical"
+                android:padding="8dp">
+
+                <TextView
+                    android:id="@+id/widget_live_pack_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="PACK"
+                    android:textColor="#9E9EA8"
+                    android:textSize="9sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_live_voltage"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:maxLines="1"
+                    android:text="8.16 V"
+                    android:textColor="#4DA3FF"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_live_temp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:text="33.7 °C"
+                    android:textColor="#C8C8D2"
+                    android:textSize="10sp" />
+            </LinearLayout>
         </LinearLayout>
-    </LinearLayout>
 
-    <ImageButton
-        android:id="@+id/widget_refresh"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
-        android:layout_marginLeft="6dp"
-        android:background="@android:color/transparent"
-        android:contentDescription="Refresh"
-        android:padding="6dp"
-        android:scaleType="centerInside"
-        android:src="@drawable/widget_ic_refresh" />
-</LinearLayout>
+        <ImageButton
+            android:id="@+id/widget_refresh"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginLeft="6dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="Refresh"
+            android:padding="6dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/widget_ic_refresh" />
+    </LinearLayout>
+</FrameLayout>

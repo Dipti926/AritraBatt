@@ -169,11 +169,86 @@ class OvernightReportTest {
     @Test
     fun isMorningWindow_matchesExpectedHours() {
         assertFalse(OvernightReportBuilder.isMorningWindow(2))
-        assertFalse(OvernightReportBuilder.isMorningWindow(4))
-        assertTrue(OvernightReportBuilder.isMorningWindow(5))
+        assertFalse(OvernightReportBuilder.isMorningWindow(5))
+        assertFalse(OvernightReportBuilder.isMorningWindow(6))
+        assertTrue(OvernightReportBuilder.isMorningWindow(7))
         assertTrue(OvernightReportBuilder.isMorningWindow(8))
         assertTrue(OvernightReportBuilder.isMorningWindow(13))
         assertFalse(OvernightReportBuilder.isMorningWindow(14))
         assertFalse(OvernightReportBuilder.isMorningWindow(23))
+    }
+
+    @Test
+    fun build_strictNightOnly_rejectsAfternoonAndMidnightStitching() {
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        fun at(day: Int, hour: Int, min: Int): Long =
+            java.time.ZonedDateTime.of(2026, 12, day, hour, min, 0, 0, zone).toInstant().toEpochMilli()
+
+        // Exact scenario from user bug report: 3:08 PM nap + 12:27 AM night session with active use in between
+        val afternoon = DozeSessionRecord(
+            startTs = at(26, 15, 8),
+            endTs = at(26, 16, 40),
+            mode = "FORCED_DEEP",
+            startLevel = 100,
+            endLevel = 98,
+            mahUsed = 120.0,
+            breakerReason = "Screen On",
+            breakerWakelocks = "",
+            resistingApps = "",
+        )
+        val nightSleep = DozeSessionRecord(
+            startTs = at(26, 23, 40),
+            endTs = at(27, 7, 15),
+            mode = "FORCED_DEEP",
+            startLevel = 92,
+            endLevel = 89,
+            mahUsed = 180.0,
+            breakerReason = "Screen On",
+            breakerWakelocks = "",
+            resistingApps = "",
+        )
+
+        val report = OvernightReportBuilder.build(
+            OvernightReportInput(
+                dozeSessions = listOf(afternoon, nightSleep),
+                dozeEvents = emptyList(),
+                historyOvernight = null,
+                capacityMah = 6000,
+                clockFormatter = { ts ->
+                    val z = java.time.Instant.ofEpochMilli(ts).atZone(zone)
+                    "%02d:%02d".format(z.hour, z.minute)
+                },
+                strictNightOnly = true,
+                zone = zone,
+            ),
+        )
+
+        assertNotNull(report)
+        report!!
+        assertEquals(at(26, 23, 40), report.startTs)
+        assertEquals(at(27, 7, 15), report.endTs)
+        assertEquals(3, report.dropPct)
+        assertEquals(92, report.startLevel)
+        assertEquals(89, report.endLevel)
+    }
+
+    @Test
+    fun findSleepWindow_tracksExactBedtimeToWakeupIgnoringBriefGlance() {
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        fun at(day: Int, hour: Int, min: Int, sec: Int = 0): Long =
+            java.time.ZonedDateTime.of(2026, 12, day, hour, min, sec, 0, zone).toInstant().toEpochMilli()
+
+        val events = listOf(
+            at(26, 15, 0) to false, // afternoon nap
+            at(26, 17, 30) to true,
+            at(26, 23, 42) to false, // put phone down at night
+            at(27, 3, 10, 0) to true, // 20s clock glance at 3:10 AM
+            at(27, 3, 10, 20) to false,
+            at(27, 7, 18) to true, // finally wake up after 7 AM
+        )
+        val win = OvernightReportBuilder.findSleepWindowFromScreenEvents(events, zone = zone)
+        assertNotNull(win)
+        assertEquals(at(26, 23, 42), win!!.first)
+        assertEquals(at(27, 7, 18), win.second)
     }
 }

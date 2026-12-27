@@ -496,20 +496,38 @@ object BatteryMath {
 
     /**
      * Finds the most recent long screen-off discharge window (≥ 3h, screenOnFraction < 0.06).
+     *
+     * When [preferNightWindow] is true, only continuous spans that look like real overnight sleep
+     * (started between 19:00 and 05:00 local time, ended between 04:00 and 13:59, and overlapping
+     * night hours) are accepted — never returning daytime or afternoon naps.
      */
     fun detectOvernightDrain(
         samples: List<Sample>,
         capacityMah: Int,
         minDurationHours: Double = 3.0,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+        preferNightWindow: Boolean = false,
     ): OvernightDrainResult? {
         if (samples.size < 2) return null
         val minMs = (minDurationHours * 3_600_000L).toLong()
 
-        var bestStart: Sample? = null
-        var bestEnd: Sample? = null
+        data class Candidate(val start: Sample, val end: Sample, val temps: List<Double>)
+        val candidates = mutableListOf<Candidate>()
+
         var curStart: Sample? = null
+        var curEnd: Sample? = null
         var curTemps = mutableListOf<Double>()
-        var bestTemps = listOf<Double>()
+
+        fun flush() {
+            val s = curStart
+            val e = curEnd
+            if (s != null && e != null && e.timestamp - s.timestamp >= minMs) {
+                candidates += Candidate(s, e, curTemps.toList())
+            }
+            curStart = null
+            curEnd = null
+            curTemps = mutableListOf()
+        }
 
         for ((a, b) in samples.zipWithNext()) {
             val dt = b.timestamp - a.timestamp
@@ -519,21 +537,38 @@ object BatteryMath {
                     curStart = a
                     curTemps = mutableListOf(a.temperatureC)
                 }
+                curEnd = b
                 curTemps.add(b.temperatureC)
-                val dur = b.timestamp - curStart.timestamp
-                if (dur >= minMs) {
-                    bestStart = curStart
-                    bestEnd = b
-                    bestTemps = curTemps.toList()
-                }
             } else {
-                curStart = null
-                curTemps = mutableListOf()
+                flush()
             }
         }
+        flush()
 
-        val start = bestStart ?: return null
-        val end = bestEnd ?: return null
+        if (candidates.isEmpty()) return null
+
+        val chosen = if (preferNightWindow) {
+            val nightMatches = candidates.filter { c ->
+                val startHour = java.time.Instant.ofEpochMilli(c.start.timestamp).atZone(zone).hour
+                val endHour = java.time.Instant.ofEpochMilli(c.end.timestamp).atZone(zone).hour
+                val startedAtNight = startHour >= 19 || startHour < 5
+                val wokeInMorning = endHour in 4..13
+                val midTs = c.start.timestamp + (c.end.timestamp - c.start.timestamp) / 2
+                val midHour = java.time.Instant.ofEpochMilli(midTs).atZone(zone).hour
+                val midAtNight = midHour >= 21 || midHour <= 7
+                startedAtNight && wokeInMorning && midAtNight
+            }
+            // Prefer the most recent real sleep ending >= 07:00, else most recent qualifying overnight sleep.
+            val after7 = nightMatches.filter { c ->
+                java.time.Instant.ofEpochMilli(c.end.timestamp).atZone(zone).hour >= 7
+            }
+            (after7.maxByOrNull { it.end.timestamp } ?: nightMatches.maxByOrNull { it.end.timestamp }) ?: return null
+        } else {
+            candidates.last()
+        }
+
+        val start = chosen.start
+        val end = chosen.end
         val durMs = end.timestamp - start.timestamp
         if (durMs < minMs) return null
 
@@ -542,7 +577,7 @@ object BatteryMath {
         val pctPerHour = dropPct / hours
         val dropMah = capacityMah * dropPct / 100.0
         val avgMa = dropMah / hours
-        val avgTemp = if (bestTemps.isNotEmpty()) bestTemps.average() else end.temperatureC
+        val avgTemp = if (chosen.temps.isNotEmpty()) chosen.temps.average() else end.temperatureC
         val deepSleepEst = when {
             pctPerHour <= 0.35 -> 95
             pctPerHour <= 0.7 -> 88

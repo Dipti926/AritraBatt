@@ -172,10 +172,13 @@ object DozeNotifier {
             ),
         )
 
-        val historyOvernight = BatteryMath.detectOvernightDrain(
+        val historyOvernight = buildTrueOvernightDrain(
+            context = context,
             samples = samples,
             capacityMah = topo.designCapacityMah,
-            minDurationHours = 3.0,
+            now = now,
+            liveLevelPct = live?.levelPct,
+            strictNightOnly = !forcePreview,
         )
         val clockFmt = SimpleDateFormat("h:mm a", Locale.getDefault())
         val report = OvernightReportBuilder.build(
@@ -187,6 +190,7 @@ object DozeNotifier {
                 clockFormatter = { ts -> clockFmt.format(Date(ts)) },
                 minWindowMs = 3 * 3_600_000L,
                 allowShortPreview = forcePreview,
+                strictNightOnly = !forcePreview,
             ),
         ) ?: return false
 
@@ -255,5 +259,95 @@ object DozeNotifier {
         runCatching { nm.notify(CALIBRATION_REMINDER_ID, n) }
         appPrefs.lastCalibrationReminderTs = now
         return true
+    }
+
+    /**
+     * Computes true overnight drain from the exact minute the user put the phone down at night
+     * (SCREEN_NON_INTERACTIVE) until the morning wake-up (SCREEN_INTERACTIVE, prioritizing >= 7 AM)
+     * using zero-shell UsageStatsManager events, falling back to HistoryDb night-window detection.
+     */
+    private fun buildTrueOvernightDrain(
+        context: Context,
+        samples: List<pl.foxsoftware.batterywatch.data.Sample>,
+        capacityMah: Int,
+        now: Long,
+        liveLevelPct: Int?,
+        strictNightOnly: Boolean,
+    ): pl.foxsoftware.batterywatch.domain.OvernightDrainResult? {
+        val usm = context.getSystemService(android.app.usage.UsageStatsManager::class.java)
+        val screenEvents = runCatching {
+            val evs = usm?.queryEvents(now - 18 * 3_600_000L, now) ?: return@runCatching emptyList()
+            val list = mutableListOf<Pair<Long, Boolean>>()
+            val e = android.app.usage.UsageEvents.Event()
+            while (evs.hasNextEvent()) {
+                evs.getNextEvent(e)
+                when (e.eventType) {
+                    android.app.usage.UsageEvents.Event.SCREEN_INTERACTIVE -> list += e.timeStamp to true
+                    android.app.usage.UsageEvents.Event.SCREEN_NON_INTERACTIVE -> list += e.timeStamp to false
+                }
+            }
+            list
+        }.getOrDefault(emptyList())
+
+        val sleepWindow = OvernightReportBuilder.findSleepWindowFromScreenEvents(screenEvents)
+        if (sleepWindow != null && samples.isNotEmpty()) {
+            val (bedTs, wakeTs) = sleepWindow
+            val durMs = wakeTs - bedTs
+            val windowSamples = samples.filter { it.timestamp in (bedTs - 45 * 60_000L)..(wakeTs + 45 * 60_000L) }
+            // Skip if the phone was plugged in charging through the sleep window.
+            val chargedDuringSleep = windowSamples.count { it.timestamp in bedTs..wakeTs && it.charging } > 0
+            if (!chargedDuringSleep && durMs >= 3 * 3_600_000L) {
+                val startSample = windowSamples.minByOrNull { kotlin.math.abs(it.timestamp - bedTs) }
+                val endSample = windowSamples.minByOrNull { kotlin.math.abs(it.timestamp - wakeTs) }
+                if (startSample != null && kotlin.math.abs(startSample.timestamp - bedTs) <= 60 * 60_000L) {
+                    val endLvl = when {
+                        endSample != null && kotlin.math.abs(endSample.timestamp - wakeTs) <= 45 * 60_000L -> endSample.levelPct
+                        liveLevelPct != null && kotlin.math.abs(now - wakeTs) <= 20 * 60_000L -> liveLevelPct
+                        else -> endSample?.levelPct
+                    }
+                    if (endLvl != null) {
+                        val dropPct = (startSample.levelPct - endLvl).coerceAtLeast(0)
+                        val hours = durMs / 3_600_000.0
+                        val pctPerHour = dropPct / hours
+                        val dropMah = capacityMah * dropPct / 100.0
+                        val temps = windowSamples.filter { it.timestamp in bedTs..wakeTs }.map { it.temperatureC }
+                        val avgTemp = if (temps.isNotEmpty()) temps.average() else (endSample?.temperatureC ?: startSample.temperatureC)
+                        val deepSleepEst = when {
+                            pctPerHour <= 0.35 -> 95
+                            pctPerHour <= 0.7 -> 88
+                            pctPerHour <= 1.2 -> 75
+                            else -> 58
+                        }
+                        val rating = when {
+                            pctPerHour <= 0.4 -> "Excellent"
+                            pctPerHour <= 0.8 -> "Good"
+                            pctPerHour <= 1.5 -> "Fair"
+                            else -> "High"
+                        }
+                        return pl.foxsoftware.batterywatch.domain.OvernightDrainResult(
+                            startTs = bedTs,
+                            endTs = wakeTs,
+                            durationMs = durMs,
+                            startLevel = startSample.levelPct,
+                            endLevel = endLvl,
+                            dropPct = dropPct,
+                            dropMah = dropMah,
+                            pctPerHour = pctPerHour,
+                            maAvg = dropMah / hours,
+                            avgTempC = avgTemp,
+                            deepSleepEstimatePct = deepSleepEst,
+                            rating = rating,
+                        )
+                    }
+                }
+            }
+        }
+
+        return BatteryMath.detectOvernightDrain(
+            samples = samples,
+            capacityMah = capacityMah,
+            minDurationHours = 3.0,
+            preferNightWindow = strictNightOnly,
+        )
     }
 }

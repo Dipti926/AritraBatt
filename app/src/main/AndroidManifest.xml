@@ -134,6 +134,29 @@
                 android:resource="@xml/widget_doze_overnight_info" />
         </receiver>
 
+        <receiver
+            android:name=".widgets.DrainGraphWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/widget_graph_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="pl.foxsoftware.batterywatch.widgets.ACTION_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_drain_graph_info" />
+        </receiver>
+
+        <activity
+            android:name=".widgets.WidgetConfigActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"

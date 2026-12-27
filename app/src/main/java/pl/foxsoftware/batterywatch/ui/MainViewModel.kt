@@ -447,8 +447,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val historySamples = historyDb.since(System.currentTimeMillis() - 72 * 3_600_000L)
             val overnight = if (appPrefs.overnightDetectEnabled) {
                 BatteryMath.detectOvernightDrain(
-                    historySamples,
-                    healthEstimate?.measuredFullMah?.toInt() ?: topology.designCapacityMah,
+                    samples = historySamples,
+                    capacityMah = healthEstimate?.measuredFullMah?.toInt() ?: topology.designCapacityMah,
+                    preferNightWindow = true,
                 )
             } else null
 
