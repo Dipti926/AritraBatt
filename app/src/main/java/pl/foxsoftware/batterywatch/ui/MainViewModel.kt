@@ -706,6 +706,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 restrictable = result.third,
                 previousCycle = previous,
             )
+            runCatching {
+                pl.foxsoftware.batterywatch.widgets.WidgetAppDrainCache.saveReport(getApplication(), report, names, now)
+                pl.foxsoftware.batterywatch.widgets.WidgetUpdater.updateUnpluggedIfPlaced(getApplication())
+            }
             refreshStopped()
             refreshTelemetry(probeSysfs = false)
         } catch (e: PermissionDeniedException) {

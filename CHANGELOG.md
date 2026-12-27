@@ -5,6 +5,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.20] - 2026-12-27
+
+### Added
+- **New `AritraBatt · Unplugged` Widget (`4×3`, resizable, Material 3 Expressive Dynamic)**: Automatically adapts to your phone's **Material You wallpaper colors** (`android.R.color.system_accent1/2/3` & `system_neutral1/2`) in both light and dark system themes, displaying:
+  - **Battery lost since last unplugged** (`−XX%`) with a circular remaining gauge ring and cycle range (`start% → now% · duration`).
+  - **Estimated hours of backup left** in a tonal expressive pill (`~Xh Ym left · %/h`), with recent historical drain-rate fallback right after unplugging.
+  - **Screen-On Time (SoT)** and **Screen-Off Time** in side-by-side tonal expressive tiles (computed from a single zero-shell `UsageStatsManager.queryEvents()` pass, falling back to `HistoryDb` samples if Usage Access isn't granted).
+  - **Top 3 battery-burning apps** with ranked pill progress bars — shows exact `mAh` and share `%` from `WidgetAppDrainCache` (populated whenever you run in-app analysis or manually tap Refresh), with an automatic zero-shell `UsageStatsManager` active-time fallback so the list works immediately after unplugging.
+- **Dynamic Wallpaper Colors Toggle in `WidgetConfigActivity`**: Added a **Dynamic Wallpaper Colors** switch with a live wallpaper-palette preview card and `0% Glass → 100% Solid` background opacity control. Enabled by default on the new `Unplugged` widget while keeping all 4 existing widgets (`Live`, `Health`, `Doze`, `Drain Graph`) unchanged unless toggled on manually.
+- **Widget Picker Preview & Bilingual Strings**: Added a high-resolution transparent `widget_preview_unplugged.png` (`760×480`), dynamic `previewLayout` / `initialLayout`, and matching English & Polish strings (`widget_unplugged_name`, `widget_unplugged_desc`).
+
+### Battery Safety
+- **Zero extra background battery drain**: No polling loops, no wakelocks, no extra services or alarms, and **zero shell calls in background workers**. Updates piggyback strictly on the OS 30-minute widget window (`updatePeriodMillis="1800000"`), existing 15-minute `HistoryWorker` runs, in-app `analyze()`, and explicit manual Refresh taps (`goAsync()` one-shot only on user tap).
+
+### Verification
+- Added `UnpluggedSummaryCalculatorTest` covering unplugged loss, SoT/screen-off totals, backup ETA, top-3 `mAh` & active-time fallback ranking, charging state, and historical drain-rate fallback.
+- Verified with GitHub Actions CI & signed Release workflow (permanent release signing key SHA-256 `8b195d9b…0ea5` for seamless in-place upgrade over `v2.10`, zero `INTERNET` permission).
+
 ## [2.10] - 2026-12-27
 
 ### Fixed

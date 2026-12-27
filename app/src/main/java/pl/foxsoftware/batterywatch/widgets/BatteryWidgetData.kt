@@ -214,7 +214,8 @@ object WidgetUpdater {
         val healthIds = mgr.getAppWidgetIds(ComponentName(context, BatteryHealthWidgetProvider::class.java))
         val dozeIds = mgr.getAppWidgetIds(ComponentName(context, DozeOvernightWidgetProvider::class.java))
         val graphIds = mgr.getAppWidgetIds(ComponentName(context, DrainGraphWidgetProvider::class.java))
-        if (liveIds.isEmpty() && healthIds.isEmpty() && dozeIds.isEmpty() && graphIds.isEmpty()) return
+        val unpluggedIds = mgr.getAppWidgetIds(ComponentName(context, UnpluggedSummaryWidgetProvider::class.java))
+        if (liveIds.isEmpty() && healthIds.isEmpty() && dozeIds.isEmpty() && graphIds.isEmpty() && unpluggedIds.isEmpty()) return
 
         if (liveIds.isNotEmpty() || healthIds.isNotEmpty() || dozeIds.isNotEmpty()) {
             val snap = BatteryWidgetDataLoader.load(context)
@@ -225,6 +226,17 @@ object WidgetUpdater {
         if (graphIds.isNotEmpty()) {
             DrainGraphWidgetProvider.renderAll(context, mgr, graphIds)
         }
+        if (unpluggedIds.isNotEmpty()) {
+            UnpluggedSummaryWidgetProvider.renderAll(context, mgr, unpluggedIds)
+        }
+    }
+
+    fun updateUnpluggedIfPlaced(context: Context) {
+        val mgr = AppWidgetManager.getInstance(context) ?: return
+        val ids = mgr.getAppWidgetIds(ComponentName(context, UnpluggedSummaryWidgetProvider::class.java))
+        if (ids.isNotEmpty()) {
+            UnpluggedSummaryWidgetProvider.renderAll(context, mgr, ids)
+        }
     }
 
     fun updateSingle(context: Context, appWidgetId: Int) {
@@ -232,6 +244,7 @@ object WidgetUpdater {
         val cls = mgr.getAppWidgetInfo(appWidgetId)?.provider?.className.orEmpty()
         val ids = intArrayOf(appWidgetId)
         when {
+            cls.contains("UnpluggedSummary") -> UnpluggedSummaryWidgetProvider.renderAll(context, mgr, ids)
             cls.contains("DrainGraph") -> DrainGraphWidgetProvider.renderAll(context, mgr, ids)
             cls.contains("DozeOvernight") -> DozeOvernightWidgetProvider.render(context, mgr, ids, BatteryWidgetDataLoader.load(context))
             cls.contains("BatteryHealth") -> BatteryHealthWidgetProvider.render(context, mgr, ids, BatteryWidgetDataLoader.load(context))

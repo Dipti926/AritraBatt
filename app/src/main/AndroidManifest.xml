@@ -148,6 +148,20 @@
                 android:resource="@xml/widget_drain_graph_info" />
         </receiver>
 
+        <receiver
+            android:name=".widgets.UnpluggedSummaryWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/widget_unplugged_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="pl.foxsoftware.batterywatch.widgets.ACTION_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_unplugged_summary_info" />
+        </receiver>
+
         <activity
             android:name=".widgets.WidgetConfigActivity"
             android:exported="true"

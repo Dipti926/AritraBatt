@@ -390,4 +390,6 @@
     <string name="widget_doze_desc">Stan EnforceDoze, nocny spadek i ostatnia sesja Doze. Zero odpytywania w tle.</string>
     <string name="widget_graph_name">AritraBatt · Wykres baterii</string>
     <string name="widget_graph_desc">Wykres spadku od odłączenia, czas ekranu (SoT), szacowany czas pracy i pozostały SoT.</string>
+    <string name="widget_unplugged_name">AritraBatt · Od odłączenia</string>
+    <string name="widget_unplugged_desc">Dynamiczny widżet Material Expressive w kolorach tapety: spadek baterii od odłączenia, top 3 aplikacje, czas ekranu wł./wył. i szacowany zapas energii.</string>
 </resources>

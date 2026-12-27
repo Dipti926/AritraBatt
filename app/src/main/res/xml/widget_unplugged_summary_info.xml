@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="pl.foxsoftware.batterywatch.widgets.WidgetConfigActivity"
+    android:description="@string/widget_unplugged_desc"
+    android:initialLayout="@layout/widget_unplugged_summary"
+    android:minWidth="250dp"
+    android:minHeight="170dp"
+    android:minResizeWidth="220dp"
+    android:minResizeHeight="145dp"
+    android:previewImage="@drawable/widget_preview_unplugged"
+    android:previewLayout="@layout/widget_unplugged_summary"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="3"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable|configuration_optional" />
