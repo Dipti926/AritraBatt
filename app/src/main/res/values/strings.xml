@@ -388,4 +388,6 @@
     <string name="widget_doze_desc">EnforceDoze status, overnight drain rate and last recorded Doze session. Zero background polling.</string>
     <string name="widget_graph_name">AritraBatt · Drain Graph</string>
     <string name="widget_graph_desc">Battery drain curve since unplugged, Screen-On Time so far, estimated time left and remaining SoT.</string>
+    <string name="widget_dyn_name">AritraBatt · Dynamic Summary</string>
+    <string name="widget_dyn_desc">Wallpaper-colored summary: battery lost since unplug, top 3 battery-draining apps, Screen-On/Off time and backup ETA.</string>
 </resources>

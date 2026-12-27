@@ -34,7 +34,9 @@ class DrainStatsCalculatorTest {
         assertEquals(20, res.dropPct)
         assertEquals(4 * 3_600_000L, res.unpluggedMs)
         assertEquals(2 * 3_600_000L, res.screenOnMs)
+        assertEquals(2 * 3_600_000L, res.screenOffMs)
         assertEquals("2h", res.sotSoFarText)
+        assertEquals("2h", res.screenOffText)
         assertNotNull(res.pctPerHour)
         assertEquals(5.0, res.pctPerHour!!, 0.05)
         // At 5%/h with 80% left => ~16h left

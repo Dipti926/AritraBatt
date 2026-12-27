@@ -214,7 +214,8 @@ object WidgetUpdater {
         val healthIds = mgr.getAppWidgetIds(ComponentName(context, BatteryHealthWidgetProvider::class.java))
         val dozeIds = mgr.getAppWidgetIds(ComponentName(context, DozeOvernightWidgetProvider::class.java))
         val graphIds = mgr.getAppWidgetIds(ComponentName(context, DrainGraphWidgetProvider::class.java))
-        if (liveIds.isEmpty() && healthIds.isEmpty() && dozeIds.isEmpty() && graphIds.isEmpty()) return
+        val dynIds = mgr.getAppWidgetIds(ComponentName(context, DynamicSummaryWidgetProvider::class.java))
+        if (liveIds.isEmpty() && healthIds.isEmpty() && dozeIds.isEmpty() && graphIds.isEmpty() && dynIds.isEmpty()) return
 
         if (liveIds.isNotEmpty() || healthIds.isNotEmpty() || dozeIds.isNotEmpty()) {
             val snap = BatteryWidgetDataLoader.load(context)
@@ -225,6 +226,9 @@ object WidgetUpdater {
         if (graphIds.isNotEmpty()) {
             DrainGraphWidgetProvider.renderAll(context, mgr, graphIds)
         }
+        if (dynIds.isNotEmpty()) {
+            DynamicSummaryWidgetProvider.renderAll(context, mgr, dynIds)
+        }
     }
 
     fun updateSingle(context: Context, appWidgetId: Int) {
@@ -232,6 +236,7 @@ object WidgetUpdater {
         val cls = mgr.getAppWidgetInfo(appWidgetId)?.provider?.className.orEmpty()
         val ids = intArrayOf(appWidgetId)
         when {
+            cls.contains("DynamicSummary") -> DynamicSummaryWidgetProvider.renderAll(context, mgr, ids)
             cls.contains("DrainGraph") -> DrainGraphWidgetProvider.renderAll(context, mgr, ids)
             cls.contains("DozeOvernight") -> DozeOvernightWidgetProvider.render(context, mgr, ids, BatteryWidgetDataLoader.load(context))
             cls.contains("BatteryHealth") -> BatteryHealthWidgetProvider.render(context, mgr, ids, BatteryWidgetDataLoader.load(context))

@@ -5,6 +5,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.20] - 2026-12-27
+
+### Added
+- **New `AritraBatt · Dynamic Summary` Widget (`4×2`, resizable, Material 3 Expressive Dynamic Color)**:
+  - Automatically adopts your phone's **live wallpaper color palette** via Android 12+ Material You tokens (`system_accent1_*`, `system_accent2_*`, `system_neutral1_*`, `system_neutral2_*`) in both light and dark modes — with tonal pill containers and expressive rounded geometry.
+  - Displays **battery lost since unplugged** (e.g. `−22%`, `100% → 78%`), **estimated backup hours left** (e.g. `~14h 20m left`), **Screen-On Time (SoT)**, **Screen-Off Time**, and the **Top 3 battery-burning apps**.
+  - **Zero extra battery drain**: never runs `dumpsys batterystats` or Shizuku in the background. Passively caches exact `2S`-scaled top-3 apps from `MainViewModel.analyze()` (`WidgetSummaryCache`), and gracefully falls back to zero-shell `UsageStatsManager` active-time ranking before your first analysis.
+  - Includes a crisp wallpaper-tinted **widget picker preview** (`widget_preview_dynamic_summary.png` + `previewLayout`) for OriginOS 7 & all launchers.
+  - Full customization in `WidgetConfigActivity` with a **Match Wallpaper Colors** toggle (enabled by default for this widget), **Background Opacity slider (`0%–100%`)**, and optional manual color overrides.
+- Exposed `screenOffMs` / `screenOffText` in `DrainStatsCalculator`.
+
+### Verification
+- All **117 unit tests passing** (including new `TopAppsFormatterTest` and expanded `DrainStatsCalculatorTest` assertions for `screenOffMs`/`screenOffText`).
+- Signed with the **permanent release signing key** (SHA-256 `8b195d9b…0ea5`) so `v2.20` installs smoothly right over `v2.10`.
+- Zero `INTERNET` permission — all existing features preserved unchanged.
+
 ## [2.10] - 2026-12-27
 
 ### Fixed

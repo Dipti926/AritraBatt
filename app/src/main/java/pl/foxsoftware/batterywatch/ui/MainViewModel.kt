@@ -706,6 +706,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 restrictable = result.third,
                 previousCycle = previous,
             )
+            runCatching {
+                val top3 = pl.foxsoftware.batterywatch.widgets.TopAppsFormatter.pickTop3(
+                    apps = report.apps,
+                    nameOf = names::name,
+                    totalDischargeMah = report.dischargeMah,
+                )
+                pl.foxsoftware.batterywatch.widgets.WidgetSummaryCache.saveFromAnalysis(
+                    context = getApplication(),
+                    topApps = top3,
+                    dischargedPct = report.dischargedPctUpper,
+                    screenOnMs = report.screenOnTimeMs,
+                    screenOffMs = report.screenOffTimeMs,
+                    timestamp = now,
+                )
+                pl.foxsoftware.batterywatch.widgets.WidgetUpdater.updateAll(getApplication())
+            }
             refreshStopped()
             refreshTelemetry(probeSysfs = false)
         } catch (e: PermissionDeniedException) {

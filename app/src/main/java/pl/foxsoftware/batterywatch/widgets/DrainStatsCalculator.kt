@@ -22,8 +22,14 @@ data class UnpluggedDrainStats(
     val etaHeadline: String
         get() = estTimeLeftMs?.let { "~${OvernightReportBuilder.formatDuration(it)} left" } ?: "Estimating…"
 
+    val screenOffMs: Long
+        get() = (unpluggedMs - screenOnMs).coerceAtLeast(0L)
+
     val sotSoFarText: String
         get() = OvernightReportBuilder.formatDuration(screenOnMs)
+
+    val screenOffText: String
+        get() = OvernightReportBuilder.formatDuration(screenOffMs)
 
     val sotLeftText: String
         get() = estSotLeftMs?.let { "~${OvernightReportBuilder.formatDuration(it)}" } ?: "–"

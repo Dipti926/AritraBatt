@@ -21,6 +21,7 @@ data class WidgetStyle(
     val textColor: Int = DEFAULT_TEXT_COLOR,
     val accentColor: Int = DEFAULT_ACCENT_COLOR,
     val darkCardBase: Boolean = true,
+    val useDynamicColors: Boolean = false,
 ) {
     /** Slightly muted secondary label color derived cleanly from [textColor]. */
     val mutedTextColor: Int
@@ -57,21 +58,37 @@ data class WidgetStyle(
     }
 }
 
-/** SharedPreferences storage for per-widget opacity, text color, and accent color. */
+/** Resolved Material 3 Expressive wallpaper-derived color palette (Android 12+ dynamic color). */
+data class DynamicWidgetPalette(
+    val cardBg: Int,
+    val surfaceContainer: Int,
+    val onSurface: Int,
+    val onSurfaceMuted: Int,
+    val primaryAccent: Int,
+    val primaryContainer: Int,
+    val onPrimaryContainer: Int,
+    val secondaryContainer: Int,
+    val onSecondaryContainer: Int,
+    val isDark: Boolean,
+)
+
+/** SharedPreferences storage for per-widget opacity, text color, accent color, and dynamic wallpaper mode. */
 object WidgetStyleStore {
     private const val PREFS = "widget_styles"
 
-    fun load(context: Context, appWidgetId: Int): WidgetStyle {
+    fun load(context: Context, appWidgetId: Int, defaultDynamic: Boolean = false): WidgetStyle {
         val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val opacity = sp.getInt("opacity_$appWidgetId", WidgetStyle.DEFAULT_BG_OPACITY).coerceIn(0, 100)
         val text = sp.getInt("text_$appWidgetId", WidgetStyle.DEFAULT_TEXT_COLOR)
         val accent = sp.getInt("accent_$appWidgetId", WidgetStyle.DEFAULT_ACCENT_COLOR)
         val darkBase = sp.getBoolean("dark_$appWidgetId", luminance(text) > 0.45)
+        val dynamic = sp.getBoolean("dynamic_$appWidgetId", defaultDynamic)
         return WidgetStyle(
             bgOpacityPct = opacity,
             textColor = text,
             accentColor = accent,
             darkCardBase = darkBase,
+            useDynamicColors = dynamic,
         )
     }
 
@@ -82,6 +99,7 @@ object WidgetStyleStore {
             .putInt("text_$appWidgetId", style.textColor)
             .putInt("accent_$appWidgetId", style.accentColor)
             .putBoolean("dark_$appWidgetId", darkBase)
+            .putBoolean("dynamic_$appWidgetId", style.useDynamicColors)
             .apply()
     }
 
@@ -91,11 +109,49 @@ object WidgetStyleStore {
             .remove("text_$appWidgetId")
             .remove("accent_$appWidgetId")
             .remove("dark_$appWidgetId")
+            .remove("dynamic_$appWidgetId")
             .apply()
     }
 
     fun luminance(color: Int): Double =
         (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0
+
+    /** Reads live Material You wallpaper colors from the system theme (minSdk = 31 / Android 12+). */
+    fun resolveDynamicPalette(context: Context): DynamicWidgetPalette {
+        val uiMode = context.resources.configuration.uiMode
+        val isDark = (uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        fun sys(resId: Int, fallbackHex: String): Int =
+            runCatching { context.getColor(resId) }.getOrElse { Color.parseColor(fallbackHex) }
+
+        return if (isDark) {
+            DynamicWidgetPalette(
+                cardBg = sys(android.R.color.system_neutral1_900, "#141418"),
+                surfaceContainer = sys(android.R.color.system_neutral2_800, "#23232A"),
+                onSurface = sys(android.R.color.system_neutral1_50, "#F4F4F6"),
+                onSurfaceMuted = sys(android.R.color.system_neutral2_200, "#C4C4D0"),
+                primaryAccent = sys(android.R.color.system_accent1_200, "#FFCC80"),
+                primaryContainer = sys(android.R.color.system_accent1_700, "#5A3800"),
+                onPrimaryContainer = sys(android.R.color.system_accent1_100, "#FFE8C4"),
+                secondaryContainer = sys(android.R.color.system_accent2_800, "#263238"),
+                onSecondaryContainer = sys(android.R.color.system_accent2_100, "#DCE7EC"),
+                isDark = true,
+            )
+        } else {
+            DynamicWidgetPalette(
+                cardBg = sys(android.R.color.system_neutral1_50, "#F7F7FA"),
+                surfaceContainer = sys(android.R.color.system_neutral2_100, "#E7E7EE"),
+                onSurface = sys(android.R.color.system_neutral1_900, "#18181D"),
+                onSurfaceMuted = sys(android.R.color.system_neutral2_700, "#4B4C56"),
+                primaryAccent = sys(android.R.color.system_accent1_600, "#B85D00"),
+                primaryContainer = sys(android.R.color.system_accent1_100, "#FFE0B2"),
+                onPrimaryContainer = sys(android.R.color.system_accent1_900, "#2E1500"),
+                secondaryContainer = sys(android.R.color.system_accent2_100, "#DCE7EC"),
+                onSecondaryContainer = sys(android.R.color.system_accent2_800, "#1C2A30"),
+                isDark = false,
+            )
+        }
+    }
 }
 
 /** Crisp anti-aliased Bitmap renderers for custom-opacity rounded widget cards and the drain graph. */
@@ -110,14 +166,17 @@ object WidgetBitmapRenderer {
         widthPx: Int = 560,
         heightPx: Int = 220,
         cornerPx: Float = 42f,
+        overrideBaseColor: Int? = null,
+        isDarkOverride: Boolean? = null,
     ): Bitmap {
         val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val alpha = (style.bgOpacityPct.coerceIn(0, 100) * 255 / 100)
-        val baseRgb = if (style.darkCardBase) Triple(12, 12, 16) else Triple(248, 248, 252)
+        val isDark = isDarkOverride ?: style.darkCardBase
+        val baseColor = overrideBaseColor ?: if (isDark) Color.rgb(12, 12, 16) else Color.rgb(248, 248, 252)
 
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(alpha, baseRgb.first, baseRgb.second, baseRgb.third)
+            color = Color.argb(alpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
             this.style = Paint.Style.FILL
         }
         val rect = RectF(1.5f, 1.5f, widthPx - 1.5f, heightPx - 1.5f)
@@ -125,8 +184,8 @@ object WidgetBitmapRenderer {
 
         // Subtle glass rim outline (stays crisp even at low opacity; invisible at 0%).
         if (alpha > 12) {
-            val borderAlpha = ((alpha / 255f) * 52).toInt().coerceIn(14, 58)
-            val borderColor = if (style.darkCardBase) {
+            val borderAlpha = ((alpha / 255f) * 56).toInt().coerceIn(14, 62)
+            val borderColor = if (isDark) {
                 Color.argb(borderAlpha, 255, 255, 255)
             } else {
                 Color.argb(borderAlpha, 0, 0, 0)
@@ -138,6 +197,25 @@ object WidgetBitmapRenderer {
             }
             canvas.drawRoundRect(rect, cornerPx, cornerPx, strokePaint)
         }
+        return bmp
+    }
+
+    /** Renders a smooth tonal pill / rounded tile surface respecting Material You dynamic colors + opacity. */
+    fun renderTonalSurface(
+        color: Int,
+        opacityPct: Int = 92,
+        widthPx: Int = 300,
+        heightPx: Int = 100,
+        cornerPx: Float = 28f,
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val a = ((opacityPct.coerceIn(0, 100) * 0.88f) * 255 / 100).toInt().coerceIn(0, 255)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
+            this.style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat()), cornerPx, cornerPx, paint)
         return bmp
     }
 
