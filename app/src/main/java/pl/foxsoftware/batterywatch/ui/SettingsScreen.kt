@@ -563,7 +563,7 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("Weekly Health Calibration Reminder", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Reminds once a week to charge from below 15% to 100% (≥85%) so Real Battery Health stays accurate. Zero extra wakeups.",
+                        "Reminds once a week to charge continuously for at least 65% so Real Battery Health stays accurate. Zero extra wakeups.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

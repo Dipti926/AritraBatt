@@ -532,7 +532,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun captureLiveCalibrationReading() {
-        _message.value = "Discharge below 15% and charge to 100% (≥85%) to record a valid health reading. Quick top-ups are ignored."
+        _message.value = "Charge continuously for at least 65% of capacity to record a valid health reading. Shorter top-ups are ignored."
     }
 
     // --- Interactive Charger & Cable Benchmark ---

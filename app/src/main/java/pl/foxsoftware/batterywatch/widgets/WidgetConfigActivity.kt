@@ -426,7 +426,7 @@ private fun PreviewHealth(fg: Color, muted: Color, accent: Color) {
             Text("2S", color = Color(0xFF4DA3FF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
         }
         Text("Calibrating", color = fg, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("Charge <15% → 100%", color = muted, fontSize = 11.sp)
+        Text("Charge ≥65% continuously", color = muted, fontSize = 11.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Text("Level  78%", color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Text("Temp  34°C", color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)

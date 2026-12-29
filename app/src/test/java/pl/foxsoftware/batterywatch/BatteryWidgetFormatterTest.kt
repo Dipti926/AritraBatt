@@ -27,7 +27,7 @@ class BatteryWidgetFormatterTest {
     @Test
     fun formatsHealthAndDozeStatesWithoutFormatCrash() {
         assertEquals("Calibrating", WidgetFormatter.healthHeadline(null))
-        assertEquals("Charge <15% → 100%", WidgetFormatter.healthSubLabel(null, 6000, 0))
+        assertEquals("Charge ≥65% continuously", WidgetFormatter.healthSubLabel(null, 6000, 0))
         assertEquals("96.4%", WidgetFormatter.healthHeadline(96.42))
         assertEquals("5785 / 6000 mAh · 2 full", WidgetFormatter.healthSubLabel(5785.2, 6000, 2))
 

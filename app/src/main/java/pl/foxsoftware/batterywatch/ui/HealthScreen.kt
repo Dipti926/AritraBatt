@@ -148,7 +148,7 @@ fun HealthScreen(vm: MainViewModel) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (est != null) "${formatMah(est.measuredFullMah)} / ${formatMah(est.designCapacityMah)}"
-                    else "Charge from <15% to 100% (≥85%) for an accurate measurement",
+                    else "Charge continuously by ≥65% for an accurate measurement",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
@@ -263,7 +263,7 @@ fun HealthScreen(vm: MainViewModel) {
             Spacer(Modifier.height(8.dp))
             NestedBox {
                 Text(
-                    est?.formulaText ?: "Plug in below 15% and charge uninterrupted to 100% (≥85%). Partial top-ups are ignored.",
+                    est?.formulaText ?: "Charge continuously for at least 65% of capacity. Shorter top-ups are ignored.",
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold,
@@ -296,7 +296,7 @@ fun HealthScreen(vm: MainViewModel) {
                     "coulomb_integral" -> "Trapezoidal I·dt Integral"
                     "system_soh" -> "System State of Health"
                     "live_counter" -> "Live Charge Counter"
-                    else -> "Needs <15% → 100% charge"
+                    else -> "Needs ≥65% charge"
                 },
             )
             MetricRow("Design Capacity Source", topo.designCapacitySource)
@@ -357,7 +357,7 @@ fun HealthScreen(vm: MainViewModel) {
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Calibration Rule: <15% → 100% (≥85%)", fontWeight = FontWeight.SemiBold)
+                Text("Calibration Rule: ≥65% continuous charge", fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -468,7 +468,7 @@ fun HealthScreen(vm: MainViewModel) {
             }
             if (telemetry.readings.isEmpty()) {
                 Text(
-                    "Only full charge sessions from <15% to 100% (≥85%) are saved and used for Real Battery Health. Quick top-ups are ignored.",
+                    "Only continuous charging sessions gaining ≥65% of capacity are saved and used for Real Battery Health. Shorter top-ups are ignored.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

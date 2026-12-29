@@ -70,7 +70,7 @@ object DozeNotifier {
                 "Weekly Health Calibration Reminder",
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                description = "Reminds once a week to charge from below 15% to 100% (≥85%) for accurate battery health"
+                description = "Reminds once a week to charge continuously for at least 65% for accurate battery health"
                 setShowBadge(false)
             },
         )
@@ -219,7 +219,7 @@ object DozeNotifier {
 
     /**
      * Reminds the user once per week (during daytime 08:00–20:59, zero extra wakeups) to perform a
-     * full <15% -> 100% (>=85%) calibration charge for accurate Real Battery Health.
+     * continuous >=65% calibration charge for accurate Real Battery Health.
      */
     fun maybeSendWeeklyCalibrationReminder(context: Context): Boolean {
         val appPrefs = BatteryAppPrefs(context)
@@ -246,7 +246,7 @@ object DozeNotifier {
             Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, 0),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val body = "Discharge below 15% and charge uninterrupted to 100% (≥85%) so Real Battery Health stays accurate. Quick top-ups are ignored."
+        val body = "Charge continuously for at least 65% of capacity so Real Battery Health stays accurate. Shorter top-ups are ignored."
         val n = Notification.Builder(context, CHANNEL_CALIBRATION)
             .setSmallIcon(R.drawable.ic_tab_health)
             .setContentTitle("Weekly battery health calibration")

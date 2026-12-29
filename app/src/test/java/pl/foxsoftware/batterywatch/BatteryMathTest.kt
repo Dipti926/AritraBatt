@@ -65,7 +65,7 @@ class BatteryMathTest {
             TopologyInput(model = "I2401", levelPct = 50, voltageMv = 4000, chargeCounterUah = 1_400_000L),
         )
         val readings = listOf(
-            // Valid full charge: 10% -> 100% (Δ90%), matching 2S multiplier
+            // Valid continuous charge: 10% -> 100% (Δ90%), matching 2S multiplier
             HealthReading(1, 1000L, 10, 100, 5820.0, 5238.0, 31.0, 0.99, "counter_ols", 2.0),
             // Partial quick top-up: 70% -> 90% (Δ20%) — MUST be ignored!
             HealthReading(2, 2000L, 70, 90, 2636.0, 527.0, 35.0, 0.80, "counter_ols", 2.0),
@@ -73,7 +73,13 @@ class BatteryMathTest {
             HealthReading(3, 3000L, 8, 100, 2900.0, 2668.0, 30.0, 0.98, "counter_ols", 1.0),
             // Partial discharge test — MUST be ignored!
             HealthReading(4, 4000L, 90, 10, 5100.0, 4080.0, 29.0, null, "discharge_test", 2.0),
+            // Just below threshold: 20% -> 84% (Δ64%) — MUST be ignored!
+            HealthReading(5, 5000L, 20, 84, 5400.0, 3456.0, 30.0, 0.95, "counter_ols", 2.0),
         )
+        assertTrue(BatteryMath.isQualifyingFullChargeSession(20, 85))
+        assertTrue(BatteryMath.isQualifyingFullChargeSession(35, 100))
+        org.junit.Assert.assertFalse(BatteryMath.isQualifyingFullChargeSession(20, 84))
+
         val est = BatteryMath.estimateHealth(
             readings = readings,
             designCapacityMah = 6000,
@@ -85,6 +91,18 @@ class BatteryMathTest {
         assertEquals(5820.0, est.measuredFullMah, 1.0)
         assertEquals(97.0, est.healthPct, 0.1)
         assertEquals(Confidence.MEDIUM, est.confidence)
+
+        // A 65% continuous charge (e.g. 20% -> 85%) MUST now qualify and update battery health
+        val charge65 = HealthReading(6, 6000L, 20, 85, 5760.0, 3744.0, 30.0, 0.96, "counter_ols", 2.0)
+        val est65 = BatteryMath.estimateHealth(
+            readings = listOf(charge65),
+            designCapacityMah = 6000,
+            topology = topo2S,
+            systemSohPct = 100,
+        )
+        assertNotNull(est65)
+        assertEquals(1, est65!!.readingCount)
+        assertEquals(96.0, est65.healthPct, 0.1)
 
         // When only partial top-ups exist, health MUST return null (never fall back to live counter/fake reading)
         val partialOnly = listOf(readings[1], readings[2], readings[3])

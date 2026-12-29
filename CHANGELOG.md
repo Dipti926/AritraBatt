@@ -5,6 +5,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.21] - 2026-12-29
+
+### Changed
+- **Lowered Battery Health Charging Threshold from `85%` (`<15% → 100%`) to `65%` Continuous Charge**:
+  - Updated `BatteryMath.FULL_CHARGE_MIN_DELTA_SOC = 65` and relaxed `isQualifyingFullChargeSession()` so **any continuous charging session gaining at least `65%` of capacity** (for example `20% → 85%`, `35% → 100%`, or `10% → 100%`) is saved and included in **Real Battery Health** calculations and the Health page chart.
+  - Shorter quick top-ups (`<65%`), partial discharge tests, mismatched-topology legacy readings, and single-point snapshots continue to be excluded.
+  - Updated all matching UI labels, weekly calibration reminder text, and Health widget descriptions (`Charge ≥65% continuously`) with matching English & Polish strings.
+  - Zero extra background work or battery drain; all existing features remain untouched.
+
+### Verification
+- All **117 unit tests passing** (updated `BatteryMathTest` to verify `65%` qualifies, `64%` is excluded, and `BatteryWidgetFormatterTest` matches the updated label).
+- Signed with the **permanent release signing key** (SHA-256 `8b195d9b…0ea5`) so `v2.21` installs smoothly right over `v2.20`.
+- Zero `INTERNET` permission — 100% on-device telemetry and math.
+
 ## [2.20] - 2026-12-27
 
 ### Added

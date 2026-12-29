@@ -232,25 +232,21 @@ object BatteryMath {
         )
     }
 
-    const val FULL_CHARGE_MAX_START_PCT = 14 // strictly below 15%
-    const val FULL_CHARGE_MIN_END_PCT = 100
-    const val FULL_CHARGE_MIN_DELTA_SOC = 85
+    const val FULL_CHARGE_MIN_DELTA_SOC = 65
     const val WEEKLY_CALIBRATION_INTERVAL_MS = 7L * 86_400_000L
 
     private val CHARGING_HEALTH_SOURCES = setOf("counter_ols", "counter_delta", "coulomb_integral")
 
-    /** Returns true only when a charge started below 15%, reached 100%, and gained >= 85%. */
+    /** Returns true when a continuous charging session gained at least 65% of battery capacity. */
     fun isQualifyingFullChargeSession(startLevelPct: Int, endLevelPct: Int): Boolean =
-        startLevelPct <= FULL_CHARGE_MAX_START_PCT &&
-            endLevelPct >= FULL_CHARGE_MIN_END_PCT &&
-            (endLevelPct - startLevelPct) >= FULL_CHARGE_MIN_DELTA_SOC
+        (endLevelPct - startLevelPct) >= FULL_CHARGE_MIN_DELTA_SOC
 
-    /** Returns true only for saved full-charge readings eligible to influence Real Battery Health. */
+    /** Returns true only for saved charging readings eligible to influence Real Battery Health. */
     fun isQualifyingFullCharge(r: HealthReading): Boolean =
         isQualifyingFullChargeSession(r.startLevelPct, r.endLevelPct) &&
             r.source in CHARGING_HEALTH_SOURCES
 
-    /** True once per 7 days if no qualifying <15% -> 100% calibration charge has been completed recently. */
+    /** True once per 7 days if no qualifying >=65% calibration charge has been completed recently. */
     fun isWeeklyCalibrationReminderDue(
         nowTs: Long,
         lastCalibrationTs: Long,
@@ -264,8 +260,8 @@ object BatteryMath {
     /**
      * Precision-weighted multi-session health estimate.
      *
-     * STRICT RULE: Only qualifying full-charge sessions (<15% -> 100%, ΔSoC >= 85%) whose
-     * topology multiplier matches the current pack are included. Quick top-ups, partial
+     * STRICT RULE: Only continuous charging sessions gaining at least 65% (ΔSoC >= 65%) whose
+     * topology multiplier matches the current pack are included. Shorter quick top-ups, partial
      * discharge tests, and live single-point counter snapshots NEVER influence health.
      */
     fun estimateHealth(

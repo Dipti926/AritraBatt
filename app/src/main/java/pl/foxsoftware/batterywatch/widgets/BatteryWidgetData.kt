@@ -98,7 +98,7 @@ object WidgetFormatter {
             val suffix = if (readingCount == 1) "1 full" else "$readingCount full"
             return "${healthMah.roundToInt()} / $designCapacityMah mAh · $suffix"
         }
-        return "Charge <15% → 100%"
+        return "Charge ≥65% continuously"
     }
 
     fun dozeBadge(enabled: Boolean): String = if (enabled) "EnforceDoze ON" else "EnforceDoze OFF"
