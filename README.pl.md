@@ -41,11 +41,11 @@ język można też wybrać osobno dla aplikacji: Ustawienia → Aplikacje → St
 </tr>
 </table>
 
-## Widżety ekranu głównego (v2.00)
+## Widżety ekranu głównego (v2.21)
 
-<p align="center"><img src="docs/assets/widgets-preview.png" alt="Widżety AritraBatt Material 3 Expressive" width="100%" /></p>
+<p align="center"><img src="docs/assets/widgets-preview.png" alt="Wszystkie 5 widżetów AritraBatt Material 3 Expressive" width="100%" /></p>
 
-Trzy lekkie widżety `RemoteViews` bez odpytywania w tle i bez wakelocków: **Live (4×1)**, **Health (2×2)** i **Doze & Overnight (4×2)**.
+Pięć lekkich widżetów `RemoteViews` bez odpytywania w tle i bez wakelocków, z podglądem, suwakiem przezroczystości (`0–100%`) i kolorami tapety (Material You): **Live (4×1)**, **Health (2×2, próg ≥65%)**, **Doze & Overnight (4×2)**, **Drain Graph (4×2)** oraz **Dynamic Summary (4×2)**.
 
 ## Funkcje
 
