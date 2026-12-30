@@ -28,6 +28,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -262,7 +263,10 @@ fun AppControlSheet(
                             }
                         },
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = tokens.amber),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.amber,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
                     ) { Text("Open App Settings") }
                 }
                 return@Column
@@ -294,11 +298,12 @@ fun AppControlSheet(
                         val bg = when (preset) {
                             QuarantinePreset.SOFT -> MaterialTheme.colorScheme.surfaceVariant
                             QuarantinePreset.STRICT -> tokens.danger
-                            QuarantinePreset.FREEZE -> Color(0xFF9B7BFF)
+                            QuarantinePreset.FREEZE -> MaterialTheme.colorScheme.tertiary
                         }
                         val fg = when (preset) {
                             QuarantinePreset.SOFT -> MaterialTheme.colorScheme.onSurface
-                            else -> Color.Black
+                            QuarantinePreset.STRICT -> Color.Black
+                            QuarantinePreset.FREEZE -> MaterialTheme.colorScheme.onTertiary
                         }
                         Button(
                             onClick = { vm.applyAppPreset(st, preset) },
@@ -367,6 +372,10 @@ fun AppControlSheet(
                             onClick = { if (!busy) vm.setAppStandbyBucket(st, b) },
                             label = { Text(lbl) },
                             shape = RoundedCornerShape(12.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
                         )
                     }
                 }
@@ -431,7 +440,7 @@ fun AppControlSheet(
                     ) {
                         Text(
                             if (st.suspended) "Unsuspend" else "Suspend App",
-                            color = if (st.suspended) tokens.good else Color(0xFF9B7BFF),
+                            color = if (st.suspended) tokens.good else MaterialTheme.colorScheme.tertiary,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }

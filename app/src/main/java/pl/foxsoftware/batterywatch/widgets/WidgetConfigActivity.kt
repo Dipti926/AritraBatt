@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -54,15 +55,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import pl.foxsoftware.batterywatch.data.AppThemeMode
+import pl.foxsoftware.batterywatch.data.BatteryAppPrefs
 import pl.foxsoftware.batterywatch.ui.BatteryWatchTheme
+import pl.foxsoftware.batterywatch.ui.LocalBatteryTokens
 import kotlin.math.roundToInt
 
 /**
  * Material 3 Expressive per-widget customization Activity.
  * Triggered when placing a widget or choosing Edit/Reconfigure from the launcher.
  * Lets the user preview the exact widget design over dark/light wallpaper and configure
- * Material You dynamic wallpaper colors, background opacity (0%–100%), text color, and accent color.
+ * dynamic wallpaper colors, background opacity (0%–100%), text color, and accent color.
  */
 class WidgetConfigActivity : ComponentActivity() {
 
@@ -85,11 +87,11 @@ class WidgetConfigActivity : ComponentActivity() {
 
         val mgr = AppWidgetManager.getInstance(this)
         val providerClass = mgr.getAppWidgetInfo(appWidgetId)?.provider?.className.orEmpty()
-        val isDynamicDefault = providerClass.contains("DynamicSummary")
-        val initial = WidgetStyleStore.load(this, appWidgetId, defaultDynamic = isDynamicDefault)
+        val initial = WidgetStyleStore.load(this, appWidgetId, defaultDynamic = true)
+        val themeMode = BatteryAppPrefs(this).themeMode
 
         setContent {
-            BatteryWatchTheme(mode = AppThemeMode.AMOLED_AMBER) {
+            BatteryWatchTheme(mode = themeMode) {
                 WidgetConfigScreen(
                     widgetLabel = when {
                         providerClass.contains("DynamicSummary") -> "Dynamic Summary · Material You (4×2)"
@@ -125,8 +127,8 @@ private fun WidgetConfigScreen(
     onSave: (WidgetStyle) -> Unit,
 ) {
     val context = LocalContext.current
+    val tokens = LocalBatteryTokens.current
     val dynPalette = remember { WidgetStyleStore.resolveDynamicPalette(context) }
-    val isDynamicWidget = providerClass.contains("DynamicSummary")
 
     var useDynamic by remember { mutableStateOf(initialStyle.useDynamicColors) }
     var opacity by remember { mutableIntStateOf(initialStyle.bgOpacityPct) }
@@ -134,27 +136,35 @@ private fun WidgetConfigScreen(
     var accentColor by remember { mutableIntStateOf(initialStyle.accentColor) }
     var brightWallpaper by remember { mutableStateOf(false) }
 
-    val effectiveDark = if (useDynamic && isDynamicWidget) dynPalette.isDark else WidgetStyleStore.luminance(textColor) > 0.45
-    val rawCardColor = if (useDynamic && isDynamicWidget) {
-        Color(dynPalette.cardBg)
-    } else if (effectiveDark) {
-        Color(12, 12, 16)
-    } else {
-        Color(248, 248, 252)
-    }
-    val cardBg = rawCardColor.copy(alpha = opacity / 100f)
-    val borderAlpha = ((opacity / 100f) * 0.22f).coerceAtLeast(if (opacity > 4) 0.08f else 0f)
-    val cardBorder = if (effectiveDark) Color.White.copy(alpha = borderAlpha) else Color.Black.copy(alpha = borderAlpha)
-    val fg = if (useDynamic && isDynamicWidget) Color(dynPalette.onSurface) else Color(textColor)
-    val fgMuted = if (useDynamic && isDynamicWidget) Color(dynPalette.onSurfaceMuted) else fg.copy(alpha = 0.68f)
-    val accent = if (useDynamic && isDynamicWidget) Color(dynPalette.primaryAccent) else Color(accentColor)
-    val pillBg = if (useDynamic && isDynamicWidget) Color(dynPalette.primaryContainer) else accent.copy(alpha = 0.18f)
-    val pillFg = if (useDynamic && isDynamicWidget) Color(dynPalette.onPrimaryContainer) else accent
-    val secBg = if (useDynamic && isDynamicWidget) Color(dynPalette.secondaryContainer) else fg.copy(alpha = 0.09f)
-    val secFg = if (useDynamic && isDynamicWidget) Color(dynPalette.onSecondaryContainer) else fg
-    val boxBg = if (useDynamic && isDynamicWidget) Color(dynPalette.surfaceContainer) else fg.copy(alpha = 0.07f)
+    val draftStyle = WidgetStyle(
+        bgOpacityPct = opacity,
+        textColor = textColor,
+        accentColor = accentColor,
+        darkCardBase = WidgetStyleStore.luminance(textColor) > 0.45,
+        useDynamicColors = useDynamic,
+    )
+    val resolved = WidgetStyleStore.resolveEffectiveColors(draftStyle, dynPalette)
 
-    Scaffold(containerColor = Color(0xFF050507)) { inner ->
+    val rawCardColor = resolved.cardBase?.let { Color(it) }
+        ?: if (resolved.isDark) Color(12, 12, 16) else Color(248, 248, 252)
+    val cardBg = rawCardColor.copy(alpha = opacity / 100f)
+    val borderAlpha = ((opacity / 100f) * if (resolved.cardBorder != null) 0.45f else 0.22f)
+        .coerceAtLeast(if (opacity > 4) 0.08f else 0f)
+    val cardBorder = (resolved.cardBorder?.let { Color(it) } ?: if (resolved.isDark) Color.White else Color.Black)
+        .copy(alpha = borderAlpha)
+    val fg = Color(resolved.fg)
+    val fgMuted = Color(resolved.fgMuted)
+    val accent = Color(resolved.accent)
+    val tertiary = Color(resolved.tertiaryAccent)
+    val pillBg = Color(resolved.heroPillBg)
+    val pillFg = Color(resolved.heroPillFg)
+    val secBg = Color(resolved.secPillBg)
+    val secFg = Color(resolved.secPillFg)
+    val boxBg = Color(resolved.tileBg)
+    val goodColor = Color(resolved.goodColor)
+    val statusGreenBg = if (resolved.isDark) Color(0xFF133320) else Color(0xFFD4F5E0)
+
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { inner ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -164,15 +174,31 @@ private fun WidgetConfigScreen(
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Customize Widget", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Text(widgetLabel, color = Color(0xFFFF9F0A), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Customize Widget",
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    widgetLabel,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
 
             // Live wallpaper-backdrop preview card
             val wallpaperBrush = if (brightWallpaper) {
                 Brush.linearGradient(listOf(Color(0xFF9EC5FF), Color(0xFFFFD8A8), Color(0xFFC3F0D4)))
             } else {
-                Brush.linearGradient(listOf(Color(0xFF281205), Color(0xFF090D18), Color(0xFF102218)))
+                Brush.linearGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        Color(0xFF090D18),
+                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                    ),
+                )
             }
 
             Box(
@@ -180,7 +206,7 @@ private fun WidgetConfigScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
                     .background(wallpaperBrush)
-                    .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(26.dp))
+                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(26.dp))
                     .padding(horizontal = 16.dp, vertical = 22.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -195,9 +221,9 @@ private fun WidgetConfigScreen(
                     when {
                         providerClass.contains("DynamicSummary") -> PreviewDynamicSummary(fg, fgMuted, accent, pillBg, pillFg, secBg, secFg, boxBg)
                         providerClass.contains("DrainGraph") -> PreviewDrainGraph(fg, fgMuted, accent)
-                        providerClass.contains("DozeOvernight") -> PreviewDoze(fg, fgMuted, accent)
-                        providerClass.contains("BatteryHealth") -> PreviewHealth(fg, fgMuted, accent)
-                        else -> PreviewLive(fg, fgMuted, accent)
+                        providerClass.contains("DozeOvernight") -> PreviewDoze(fg, fgMuted, accent, statusGreenBg, goodColor, boxBg)
+                        providerClass.contains("BatteryHealth") -> PreviewHealth(fg, fgMuted, accent, tertiary, secBg, boxBg, goodColor)
+                        else -> PreviewLive(fg, fgMuted, accent, tertiary, pillBg, pillFg, boxBg)
                     }
                 }
             }
@@ -207,34 +233,43 @@ private fun WidgetConfigScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Preview on bright wallpaper", color = Color(0xFFC8C8D4), fontSize = 14.sp)
+                Text("Preview on bright wallpaper", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                 Switch(checked = brightWallpaper, onCheckedChange = { brightWallpaper = it })
             }
 
-            if (isDynamicWidget) {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = Color(0xFF121216),
-                    modifier = Modifier.fillMaxWidth(),
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = androidx.compose.foundation.BorderStroke(1.dp, tokens.cardBorder),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text("Match Wallpaper Colors", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                            Text("Uses Material 3 Expressive dynamic palette from your wallpaper.", color = Color(0xFF9E9EAA), fontSize = 12.sp)
-                        }
-                        Switch(checked = useDynamic, onCheckedChange = { useDynamic = it })
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            "Match Wallpaper Colors",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                        )
+                        Text(
+                            "Adapts automatically to your phone's wallpaper (zero background polling).",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                        )
                     }
+                    Switch(checked = useDynamic, onCheckedChange = { useDynamic = it })
                 }
             }
 
             // Opacity control
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = Color(0xFF121216),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = androidx.compose.foundation.BorderStroke(1.dp, tokens.cardBorder),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -242,24 +277,28 @@ private fun WidgetConfigScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("Background Opacity", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        Text("Background Opacity", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         Text("$opacity%", color = accent, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     }
                     Slider(
                         value = opacity.toFloat(),
                         onValueChange = { opacity = it.roundToInt() },
                         valueRange = 0f..100f,
-                        colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        ),
                     )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("0% Glass", color = Color(0xFF8E8E9A), fontSize = 11.sp)
-                        Text("50% Frosted", color = Color(0xFF8E8E9A), fontSize = 11.sp)
-                        Text("100% Solid", color = Color(0xFF8E8E9A), fontSize = 11.sp)
+                        Text("0% Glass", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text("50% Frosted", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text("100% Solid", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                 }
             }
 
-            if (!isDynamicWidget || !useDynamic) {
+            if (!useDynamic) {
                 ColorPaletteCard(
                     title = "Text Color",
                     palette = WidgetStyle.TEXT_PALETTE,
@@ -283,7 +322,7 @@ private fun WidgetConfigScreen(
                     modifier = Modifier.weight(1f).height(50.dp),
                     shape = RoundedCornerShape(999.dp),
                 ) {
-                    Text("Cancel", color = Color(0xFFC8C8D4))
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Button(
                     onClick = {
@@ -292,13 +331,16 @@ private fun WidgetConfigScreen(
                                 bgOpacityPct = opacity,
                                 textColor = textColor,
                                 accentColor = accentColor,
-                                useDynamicColors = isDynamicWidget && useDynamic,
+                                useDynamicColors = useDynamic,
                             ),
                         )
                     },
                     modifier = Modifier.weight(1.4f).height(50.dp),
                     shape = RoundedCornerShape(999.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
                 ) {
                     Text("Save Widget", fontWeight = FontWeight.Bold)
                 }
@@ -314,13 +356,15 @@ private fun ColorPaletteCard(
     selected: Int,
     onSelect: (Int) -> Unit,
 ) {
+    val tokens = LocalBatteryTokens.current
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = Color(0xFF121216),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = androidx.compose.foundation.BorderStroke(1.dp, tokens.cardBorder),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 palette.forEach { (label, hex) ->
                     val isSel = hex == selected
@@ -335,12 +379,16 @@ private fun ColorPaletteCard(
                                 .background(Color(hex))
                                 .border(
                                     width = if (isSel) 3.dp else 1.dp,
-                                    color = if (isSel) Color(0xFFFF9F0A) else Color.White.copy(alpha = 0.25f),
+                                    color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                                     shape = CircleShape,
                                 ),
                         )
                         Spacer(Modifier.height(4.dp))
-                        Text(label, color = if (isSel) Color.White else Color(0xFF8E8E9A), fontSize = 10.sp)
+                        Text(
+                            label,
+                            color = if (isSel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp,
+                        )
                     }
                 }
             }
@@ -398,59 +446,109 @@ private fun PreviewDynamicSummary(
 }
 
 @Composable
-private fun PreviewLive(fg: Color, muted: Color, accent: Color) {
+private fun PreviewLive(
+    fg: Color,
+    muted: Color,
+    accent: Color,
+    tertiary: Color,
+    pillBg: Color,
+    pillFg: Color,
+    boxBg: Color,
+) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("78%", color = fg, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-            Text("On Battery", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.width(16.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text("POWER", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            Text("1.8 W", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text("−313 mA", color = fg.copy(alpha = 0.8f), fontSize = 10.sp)
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text("PACK", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            Text("8.16 V", color = Color(0xFF4DA3FF), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text("33.7 °C", color = fg.copy(alpha = 0.8f), fontSize = 10.sp)
-        }
-    }
-}
-
-@Composable
-private fun PreviewHealth(fg: Color, muted: Color, accent: Color) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("BATTERY HEALTH", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text("2S", color = Color(0xFF4DA3FF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-        }
-        Text("Calibrating", color = fg, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("Charge ≥65% continuously", color = muted, fontSize = 11.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Text("Level  78%", color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text("Temp  34°C", color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
-@Composable
-private fun PreviewDoze(fg: Color, muted: Color, accent: Color) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("DOZE & OVERNIGHT", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text("EnforceDoze ON", color = Color(0xFF30D158), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("OVERNIGHT DRAIN", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                Text("0.38 %/h", color = fg, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("−3% · 11:45 PM → 7:20 AM", color = muted, fontSize = 10.sp)
+            Box(
+                modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(pillBg).padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text("On Battery", color = pillFg, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("LAST DOZE", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                Text("Forced Deep · 31m", color = Color(0xFF30D158), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text("0% drop · Wakeups", color = muted, fontSize = 10.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(boxBg).padding(8.dp)) {
+            Column {
+                Text("POWER", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Text("1.8 W", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("−313 mA", color = muted, fontSize = 10.sp)
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Box(modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(boxBg).padding(8.dp)) {
+            Column {
+                Text("PACK", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Text("8.16 V", color = tertiary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("33.7 °C", color = muted, fontSize = 10.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewHealth(
+    fg: Color,
+    muted: Color,
+    accent: Color,
+    tertiary: Color,
+    secBg: Color,
+    boxBg: Color,
+    goodColor: Color,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("BATTERY HEALTH", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Box(modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(secBg).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                Text("2S", color = tertiary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Text("Calibrating", color = fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Charge ≥65% continuously", color = muted, fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(boxBg).padding(8.dp)) {
+                Column {
+                    Text("LEVEL", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("78%", color = goodColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Box(modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(boxBg).padding(8.dp)) {
+                Column {
+                    Text("TEMP", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("34°C", color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewDoze(
+    fg: Color,
+    muted: Color,
+    accent: Color,
+    badgeBg: Color,
+    goodColor: Color,
+    boxBg: Color,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("DOZE & OVERNIGHT", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Box(modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(badgeBg).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                Text("EnforceDoze ON", color = goodColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(boxBg).padding(10.dp)) {
+                Column {
+                    Text("OVERNIGHT DRAIN", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("0.38 %/h", color = fg, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text("−3% · 11:45 PM → 7:20 AM", color = muted, fontSize = 10.sp)
+                }
+            }
+            Box(modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(boxBg).padding(10.dp)) {
+                Column {
+                    Text("LAST DOZE", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("Forced Deep · 31m", color = goodColor, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("0% drop · Wakeups", color = muted, fontSize = 10.sp)
+                }
             }
         }
     }

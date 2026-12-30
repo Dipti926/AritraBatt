@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,7 +48,16 @@ fun HistoryScreen(vm: MainViewModel) {
                 168 to stringResource(R.string.hist_7d),
                 720 to stringResource(R.string.hist_30d),
             ).forEach { (h, label) ->
-                FilterChip(selected = hours == h, onClick = { hours = h }, label = { Text(label) })
+                FilterChip(
+                    selected = hours == h,
+                    onClick = { hours = h },
+                    label = { Text(label) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                )
             }
         }
         val h = history ?: return@Column

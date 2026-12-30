@@ -512,11 +512,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _message.value = "Current unit & sign calibration reset"
     }
 
-    fun deleteHealthReading(id: Long) = viewModelScope.launch {
-        withContext(Dispatchers.IO) { healthDb.deleteReading(id) }
-        refreshTelemetry(probeSysfs = false)
-    }
-
     fun clearHealthReadings() = viewModelScope.launch {
         withContext(Dispatchers.IO) { healthDb.clearReadings() }
         refreshTelemetry(probeSysfs = false)
@@ -1051,6 +1046,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun applyAppPreset(state: AppControlState, preset: QuarantinePreset) = viewModelScope.launch {
         _appControlBusy.value = true
         val msg = appController.applyPreset(state, preset)
+        DozeController.invalidateRestrictedCache()
         _appControlMessage.value = msg
         _message.value = msg
         _appControlState.value = appController.inspect(state.packageName, state.uid)
@@ -1073,6 +1069,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _appControlBusy.value = true
         _appControlState.value = state.copy(runAnyInBg = if (allow) "allow" else "ignore")
         val msg = appController.setBackgroundAllowed(state, allow)
+        DozeController.invalidateRestrictedCache()
         _appControlMessage.value = msg
         _message.value = msg
         _appControlState.value = appController.inspect(state.packageName, state.uid)
@@ -1129,6 +1126,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val current = _appControlState.value ?: return@launch
         _appControlBusy.value = true
         val msg = appController.restoreDefaults(pkg, current.uid)
+        DozeController.invalidateRestrictedCache()
         _appControlMessage.value = msg
         _message.value = msg
         _appControlState.value = appController.inspect(pkg, current.uid)
@@ -1229,11 +1227,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             EnforceDozeService.syncConfig(getApplication())
         } else {
             EnforceDozeService.sync(getApplication())
-            if (dozePrefs.constantsApplied && ShizukuShell.hasPermission()) {
+            if (!EnforceDozeService.running.value &&
+                (dozePrefs.forcedActive || dozePrefs.constantsApplied) &&
+                ShizukuShell.hasPermission()
+            ) {
                 viewModelScope.launch {
                     DozeController.exitForcedDoze(
-                        reenableMotion = dozePrefs.disableMotion,
-                        restoreConstants = true,
+                        reenableMotion = true,
+                        restoreConstants = dozePrefs.constantsApplied,
                     )
                     dozePrefs.forcedActive = false
                     dozePrefs.constantsApplied = false
@@ -1242,7 +1243,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         _message.value = if (on) {
-            if (ShizukuShell.hasPermission()) "Force Deep Doze enabled & armed" else "Force Deep Doze enabled — grant Shizuku permission"
+            if (ShizukuShell.hasPermission()) "Force Deep Doze enabled & active" else "Force Deep Doze enabled — grant Shizuku permission"
         } else {
             "Force Deep Doze disabled & OEM defaults restored"
         }
@@ -1257,11 +1258,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setDozeDisableMotion(on: Boolean) {
         dozePrefs.disableMotion = on
         _dozeDisableMotion.value = on
+        if (dozePrefs.enabled) EnforceDozeService.syncConfig(getApplication())
     }
 
     fun setDozeAllowCharging(on: Boolean) {
         dozePrefs.allowWhileCharging = on
         _dozeAllowCharging.value = on
+        if (dozePrefs.enabled) EnforceDozeService.syncConfig(getApplication())
     }
 
     fun setDozeTuneConstants(on: Boolean) {
@@ -1274,7 +1277,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setDozeKeepForcedOnUnlock(on: Boolean) {
         dozePrefs.keepForcedOnUnlock = on
         _dozeKeepForcedOnUnlock.value = on
-        _message.value = if (on) "Forced Deep Doze will stay locked across unlocks" else "Doze lock pauses on unlock (re-arms on screen off)"
+        if (dozePrefs.enabled) EnforceDozeService.syncConfig(getApplication())
+        _message.value = if (on) "Always-On Deep Doze active (screen on & off)" else "Doze lock pauses on unlock (re-arms on screen off)"
     }
 
     fun forceDozeNow() = viewModelScope.launch {

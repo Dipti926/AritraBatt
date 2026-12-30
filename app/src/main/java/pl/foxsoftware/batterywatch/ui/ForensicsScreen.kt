@@ -21,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -241,7 +242,10 @@ fun ForensicsScreen(
             Button(
                 onClick = { vm.markForensicsBaseline() },
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = tokens.infoBlue, contentColor = Color.Black),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tokens.infoBlue,
+                    contentColor = MaterialTheme.colorScheme.onTertiary,
+                ),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Mark Baseline Now", fontWeight = FontWeight.Bold) }
 
@@ -310,6 +314,10 @@ fun ForensicsScreen(
                         onClick = { subStateTab = idx },
                         label = { Text(lbl) },
                         shape = RoundedCornerShape(12.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
                     )
                 }
             }
@@ -321,7 +329,7 @@ fun ForensicsScreen(
                 subsystems.take(10).forEachIndexed { idx, sub ->
                     val barColor = when (idx) {
                         0 -> tokens.danger
-                        1 -> Color(0xFFA78BFA)
+                        1 -> MaterialTheme.colorScheme.tertiary
                         2 -> tokens.amber
                         3 -> tokens.good
                         else -> tokens.infoBlue
@@ -364,6 +372,10 @@ fun ForensicsScreen(
                         onClick = { attrTab = idx },
                         label = { Text(lbl) },
                         shape = RoundedCornerShape(12.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
                     )
                 }
             }

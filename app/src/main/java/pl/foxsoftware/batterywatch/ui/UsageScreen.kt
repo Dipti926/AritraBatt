@@ -70,7 +70,7 @@ fun UsageScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                         shape = RoundedCornerShape(14.dp),
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = tokens.amber,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         ),
                     )
                 }
@@ -369,7 +369,10 @@ private fun UsageOverview(
                 Button(
                     onClick = vm::startDischargeTest,
                     shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = tokens.amber),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.amber,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
                 ) { Text("Start Discharge Test") }
             } else {
                 val dropped = (dischargeTest!!.startLevel - (live?.levelPct ?: dischargeTest!!.startLevel)).coerceAtLeast(0)

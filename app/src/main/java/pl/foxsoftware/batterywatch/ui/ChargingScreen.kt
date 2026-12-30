@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -276,7 +277,10 @@ fun ChargingScreen(vm: MainViewModel) {
                     onClick = vm::startChargerTest,
                     enabled = s?.charging == true,
                     shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = tokens.amber),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.amber,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
                 ) {
                     Text(if (s?.charging == true) "Start Charger Test" else "Plug In To Test")
                 }
@@ -443,6 +447,10 @@ private fun CompactOverlayCard(vm: MainViewModel) {
                         onClick = { vm.setOverlayField(f, !checked) },
                         label = { Text(f.unit) },
                         enabled = !(checked && fields.size == 1),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
                         modifier = Modifier.semantics { contentDescription = name },
                     )
                 }

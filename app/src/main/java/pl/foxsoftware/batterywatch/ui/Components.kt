@@ -108,7 +108,7 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier, sub: S
 @Composable
 fun severityColor(s: Severity): Color = when (s) {
     Severity.HIGH -> MaterialTheme.colorScheme.error
-    Severity.MEDIUM -> Color(0xFFE08A00)
+    Severity.MEDIUM -> LocalBatteryTokens.current.warning
     Severity.LOW -> MaterialTheme.colorScheme.primary
     Severity.INFO -> MaterialTheme.colorScheme.outline
 }
@@ -123,58 +123,6 @@ fun KeyValueRow(key: String, value: String, sub: String? = null) {
         }
         Spacer(Modifier.width(8.dp))
         Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-    }
-}
-
-/**
- * Prosty wykres liniowy. [shade] (0..1 na punkt) rysuje tło, np. udział włączonego ekranu.
- */
-@Composable
-fun LineChart(
-    values: List<Float>,
-    modifier: Modifier = Modifier,
-    minY: Float? = null,
-    maxY: Float? = null,
-    shade: List<Float>? = null,
-    caption: String? = null,
-) {
-    val lineColor = MaterialTheme.colorScheme.primary
-    val shadeColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f)
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
-    Card(modifier.fillMaxWidth(), colors = CardDefaults.cardColors()) {
-        Column(Modifier.padding(12.dp)) {
-            if (values.size < 2) {
-                Text(stringResource(R.string.chart_not_enough), style = MaterialTheme.typography.bodySmall)
-                return@Column
-            }
-            val lo = minY ?: values.min()
-            val hi = (maxY ?: values.max()).let { if (it - lo < 1e-3f) lo + 1f else it }
-            Row {
-                Text("%.0f".format(hi), style = MaterialTheme.typography.labelSmall)
-                Spacer(Modifier.weight(1f))
-                caption?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
-            }
-            Canvas(Modifier.fillMaxWidth().height(140.dp)) {
-                val stepX = size.width / (values.size - 1)
-                fun y(v: Float) = size.height - (v - lo) / (hi - lo) * size.height
-                shade?.forEachIndexed { i, s ->
-                    if (s > 0.01f && i > 0) {
-                        drawRect(shadeColor.copy(alpha = shadeColor.alpha * s * 2), Offset((i - 1) * stepX, 0f), Size(stepX, size.height))
-                    }
-                }
-                for (g in 0..4) {
-                    val gy = size.height * g / 4
-                    drawLine(gridColor, Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
-                }
-                val path = Path()
-                values.forEachIndexed { i, v ->
-                    val p = Offset(i * stepX, y(v.coerceIn(lo, hi)))
-                    if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
-                }
-                drawPath(path, lineColor, style = Stroke(width = 4f))
-            }
-            Text("%.0f".format(lo), style = MaterialTheme.typography.labelSmall)
-        }
     }
 }
 

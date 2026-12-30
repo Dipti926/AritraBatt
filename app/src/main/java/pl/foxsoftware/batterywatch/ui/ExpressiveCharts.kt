@@ -53,12 +53,17 @@ fun ExpressiveCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tokens = LocalBatteryTokens.current
+    val border = if (hero) {
+        MaterialTheme.colorScheme.primary.copy(alpha = if (tokens.amoledDark) 0.28f else 0.22f)
+    } else {
+        tokens.cardBorder
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(if (hero) 28.dp else 22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, tokens.cardBorder),
-        tonalElevation = if (tokens.amoledDark) 0.dp else 1.dp,
+        color = if (hero) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, border),
+        tonalElevation = 0.dp,
     ) {
         Column(Modifier.padding(if (hero) 20.dp else 16.dp), content = content)
     }
@@ -128,6 +133,7 @@ fun ExpressiveProgressBar(
         animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow),
         label = "progress",
     )
+    val markerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
     Canvas(modifier.fillMaxWidth().height(height)) {
         val r = CornerRadius(size.height / 2f, size.height / 2f)
         drawRoundRect(color = trackColor, cornerRadius = r, size = size)
@@ -141,7 +147,7 @@ fun ExpressiveProgressBar(
         if (markerFraction != null) {
             val mx = size.width * markerFraction.coerceIn(0f, 1f)
             drawLine(
-                color = Color.White.copy(alpha = 0.85f),
+                color = markerColor,
                 start = Offset(mx, -2.dp.toPx()),
                 end = Offset(mx, size.height + 2.dp.toPx()),
                 strokeWidth = 2.5.dp.toPx(),
@@ -230,6 +236,7 @@ fun AreaGlowChart(
     shade: List<Float>? = null,
 ) {
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    val refLineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f)
     val shadeColor = lineColor.copy(alpha = 0.14f)
     Column(modifier.fillMaxWidth()) {
         if (values.size < 2) {
@@ -277,7 +284,7 @@ fun AreaGlowChart(
             if (referenceLine != null && referenceLine in lo..hi) {
                 val ry = y(referenceLine)
                 drawLine(
-                    color = Color.White.copy(alpha = 0.35f),
+                    color = refLineColor,
                     start = Offset(0f, ry),
                     end = Offset(size.width, ry),
                     strokeWidth = 1.dp.toPx(),
@@ -406,7 +413,6 @@ fun ExpressiveSlider(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tokens = LocalBatteryTokens.current
     Slider(
         value = value,
         onValueChange = onValueChange,
@@ -414,10 +420,10 @@ fun ExpressiveSlider(
         steps = steps,
         modifier = modifier.fillMaxWidth(),
         colors = SliderDefaults.colors(
-            thumbColor = Color.White,
-            activeTrackColor = tokens.amber,
+            thumbColor = MaterialTheme.colorScheme.primary,
+            activeTrackColor = MaterialTheme.colorScheme.primary,
             inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-            activeTickColor = Color.White.copy(alpha = 0.45f),
+            activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.45f),
             inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
         ),
     )

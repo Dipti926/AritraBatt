@@ -1,10 +1,15 @@
 package pl.foxsoftware.batterywatch
 
+import android.app.WallpaperManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -17,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -44,6 +50,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import pl.foxsoftware.batterywatch.charging.ChargingMonitorService
 import pl.foxsoftware.batterywatch.charging.ChargingTrigger
 import pl.foxsoftware.batterywatch.data.HistoryWorker
@@ -59,12 +69,22 @@ import pl.foxsoftware.batterywatch.ui.MainViewModel
 import pl.foxsoftware.batterywatch.ui.SettingsScreen
 import pl.foxsoftware.batterywatch.ui.ShizukuState
 import pl.foxsoftware.batterywatch.ui.UsageScreen
+import pl.foxsoftware.batterywatch.ui.WallpaperPaletteReader
+import pl.foxsoftware.batterywatch.widgets.WidgetUpdater
 import rikka.shizuku.Shizuku
 
 class MainActivity : ComponentActivity() {
 
     private val vm: MainViewModel by viewModels()
     private val shizukuListener = Shizuku.OnRequestPermissionResultListener { _, _ -> vm.onShizukuResult() }
+    private val wallpaperVersion = MutableStateFlow(0)
+    private var lastWallpaperSig: Int = 0
+
+    private val wallpaperListener = WallpaperManager.OnColorsChangedListener { _, which ->
+        if ((which and WallpaperManager.FLAG_SYSTEM) != 0) {
+            onWallpaperChanged()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,10 +94,42 @@ class MainActivity : ComponentActivity() {
         pl.foxsoftware.batterywatch.doze.DozeNotifier.createChannels(this)
         ChargingTrigger.arm(this)
         Shizuku.addRequestPermissionResultListener(shizukuListener)
+        lastWallpaperSig = WallpaperPaletteReader.wallpaperSignature(this)
+        runCatching {
+            WallpaperManager.getInstance(this)
+                .addOnColorsChangedListener(wallpaperListener, Handler(Looper.getMainLooper()))
+        }
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             val themeMode by vm.themeMode.collectAsState()
-            BatteryWatchTheme(mode = themeMode) { App(vm) }
+            val wallVer by wallpaperVersion.collectAsState()
+            BatteryWatchTheme(mode = themeMode, wallpaperVersion = wallVer) {
+                val isDark = LocalBatteryTokens.current.isDark
+                LaunchedEffect(isDark) {
+                    val style = if (isDark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    }
+                    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                }
+                App(vm, onCheckWallpaper = ::checkWallpaperSignature)
+            }
+        }
+    }
+
+    private fun onWallpaperChanged() {
+        lastWallpaperSig = WallpaperPaletteReader.wallpaperSignature(this)
+        wallpaperVersion.value += 1
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { WidgetUpdater.updateAll(applicationContext) }
+        }
+    }
+
+    private fun checkWallpaperSignature() {
+        val sig = WallpaperPaletteReader.wallpaperSignature(this)
+        if (sig != lastWallpaperSig) {
+            onWallpaperChanged()
         }
     }
 
@@ -105,11 +157,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         Shizuku.removeRequestPermissionResultListener(shizukuListener)
+        runCatching { WallpaperManager.getInstance(this).removeOnColorsChangedListener(wallpaperListener) }
         super.onDestroy()
     }
 }
 
-/** 5-tab Material 3 Expressive navigation matching the reference design: Health, Charging, Usage, Info, Settings. */
+/** 5-tab Material 3 Expressive navigation: Health, Charging, Usage, Info, Settings. */
 private enum class Tab(val label: Int, val icon: Int) {
     HEALTH(R.string.tab_health, R.drawable.ic_tab_health),
     CHARGING(R.string.tab_charging, R.drawable.ic_tab_charging),
@@ -119,7 +172,7 @@ private enum class Tab(val label: Int, val icon: Int) {
 }
 
 @Composable
-private fun App(vm: MainViewModel) {
+private fun App(vm: MainViewModel, onCheckWallpaper: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var pending by remember { mutableStateOf<FixAction?>(null) }
     val permissions by vm.permissions.collectAsState()
@@ -130,6 +183,7 @@ private fun App(vm: MainViewModel) {
     val tokens = LocalBatteryTokens.current
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        onCheckWallpaper()
         vm.refreshStatus()
         vm.refreshTelemetry(probeSysfs = false)
     }
@@ -150,31 +204,34 @@ private fun App(vm: MainViewModel) {
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-            ) {
-                Tab.entries.forEachIndexed { i, t ->
-                    val selected = tab == i
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { tab = i },
-                        icon = { Icon(painterResource(t.icon), contentDescription = null) },
-                        label = {
-                            Text(
-                                stringResource(t.label),
-                                maxLines = 1,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                            selectedTextColor = tokens.amber,
-                            indicatorColor = tokens.amber,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                    )
+            Column {
+                HorizontalDivider(thickness = 1.dp, color = tokens.cardBorder.copy(alpha = 0.7f))
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 0.dp,
+                ) {
+                    Tab.entries.forEachIndexed { i, t ->
+                        val selected = tab == i
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { tab = i },
+                            icon = { Icon(painterResource(t.icon), contentDescription = null) },
+                            label = {
+                                Text(
+                                    stringResource(t.label),
+                                    maxLines = 1,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                    }
                 }
             }
         },
@@ -207,7 +264,6 @@ private fun PermissionBanner(
 ) {
     val ctx = LocalContext.current
     val pkg = ctx.packageName
-    val tokens = LocalBatteryTokens.current
     val commands = buildList {
         if (!p.dump) add("adb shell pm grant $pkg android.permission.DUMP")
         if (!p.batteryStats) add("adb shell pm grant $pkg android.permission.BATTERY_STATS")
@@ -231,7 +287,10 @@ private fun PermissionBanner(
                     onClick = onGrantViaShizuku,
                     modifier = Modifier.padding(top = 8.dp),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = tokens.amber),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
                 ) {
                     Text(stringResource(R.string.perm_grant_shizuku))
                 }

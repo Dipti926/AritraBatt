@@ -5,6 +5,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.30] - 2026-12-30
+
+### Fixed
+- **Always-On Deep Doze Engine (Blocks Light Doze & Screen-On Drops)**:
+  - Prevented Light Doze from preempting Deep Doze by running `dumpsys deviceidle disable light`, raising `light_after_inactive_to` to `300000`, and setting `wait_for_unlock=true`.
+  - Defaulted `DozePrefs.keepForcedOnUnlock` to `true` (**Always-On Deep Doze (Screen On Too)**) so Deep Doze stays locked ON continuously — even while the screen is on — until explicitly paused with **Exit Doze**.
+  - Fixed false **`Profile: Pending`** pill caused by Android's `+0ms` duration formatting by adding `DozeConstantsProfile.parseDurationMs()` and checking immediate-entry and long-sleep windows accurately.
+  - Updated API 34+ `applyCommands()` to write **both** `settings put global device_idle_constants` and `device_config put device_idle` in one batched Shizuku call, and added `force-inactive; force-idle deep` + `step deep` fallbacks.
+  - Added event-driven drop guards in `EnforceDozeService` listening for `ACTION_DEVICE_IDLE_MODE_CHANGED`, `ACTION_LIGHT_DEVICE_IDLE_MODE_CHANGED`, `ACTION_USER_PRESENT`, and power connect/disconnect (`RECEIVER_NOT_EXPORTED`), serialized with `enforceMutex` and `@Volatile` flags to avoid `EXIT_NOW`/`FORCE_NOW` races.
+  - Added zero-shell `PowerManager.isDeviceIdleMode` fast paths, exponential circuit-breaker backoff (`enforceBackoffMs`: `0s → 5s → 15s → 60s → 300s`), and a passive `HistoryWorker` Deep Doze check so maximum battery savings hold with near-zero idle overhead.
+  - Removed broken `.github/workflows/blank.yml` that failed YAML validation on every push.
+
+### Added
+- **Dynamic Wallpaper-Tinted Material 3 Expressive UI**:
+  - Added `WallpaperThemeEngine` (`DynamicColorSynthesizer` + `WallpaperPaletteReader`) combining Android 12+ Monet tokens with zero-permission `WallpaperManager.getWallpaperColors(FLAG_SYSTEM)` fallback for OEM ROMs (OriginOS, HyperOS) that lag behind live wallpaper changes.
+  - Defaulted appearance to **`Dynamic AMOLED`** (pure `#000000` OLED black with wallpaper-tinted surfaces, borders, accents, and semantic tokens), alongside `Dynamic Auto`, `Dynamic Light`, and `AMOLED Amber`, with one-time migration and a **Live Wallpaper Palette** swatch preview in Settings.
+  - Modernized navigation bar, status bar edge-to-edge style, sliders, chips, progress markers, chart reference lines, and button contrast across all screens with zero background polling (`OnColorsChangedListener` + `ON_RESUME` signature check only).
+- **Dynamic Wallpaper Colors on All 5 Home-Screen Widgets**:
+  - Enabled wallpaper-adaptive theming by default across **Live (`4×1`)**, **Health (`2×2`)**, **Doze & Overnight (`4×2`)**, **Drain Graph (`4×2`)**, and **Dynamic Summary (`4×2`)** with automatic one-time migration and shared `ResolvedWidgetColors`.
+  - Replaced static pill/tile XML drawables with safe `FrameLayout` + `ImageView` tonal bitmaps (never `setBackgroundTintList`), added wallpaper-tinted card rims and tinted refresh icon bitmaps, tightened bitmap sizes for Android 17 RemoteViews memory limits, and updated `EnforceDozeService` to refresh widgets immediately on wallpaper changes.
+  - Updated `WidgetConfigActivity` to inherit the user's dynamic theme, expose the **Match Wallpaper Colors** toggle for all 5 widget types, and render dynamic live previews.
+
+### Changed
+- **Codebase Streamlining & Cleanup**:
+  - Removed obsolete `LiveScreen.kt`, unused `LineChart` composable, dead helpers (`queryForegroundPackage`, `forceStopPackage`, `buildStatusText`, `deleteReading`/`deleteHealthReading`, `appChargedMahTotal`), 7 unused drawables (`ic_tab_{live,diagnosis,history,actions}`, `widget_pill_{amber,blue,green}`), and 61 unused string keys identically from both English and Polish `strings.xml` resources (325 keys remaining in each).
+  - Updated Force Deep Doze and Appearance UI copy for clarity; all existing features preserved intact.
+
+### Verification
+- All **124 unit tests passing** (0 failures, 0 errors), including new `WallpaperThemeEngineTest` (purple AMOLED/light palette, WCAG `>= 4.5` contrast across 6 seeds, OEM override detection) and expanded `DozeParserTest` (dual API 34+ commands, `parseDurationMs`, `+0ms` dump verification, `shouldEnforceDeepDoze`, `enforceBackoffMs`).
+- Release APK compiled cleanly with `assembleRelease` (R8 minify + resource shrinking enabled).
+- Signed via GitHub Actions `release.yml` using the **permanent release signing key** (SHA-256 `8b195d9b…0ea5`) so `v2.30` installs cleanly over `v2.21`.
+- Zero `INTERNET` permission — 100% on-device telemetry and math.
+
 ## [2.21] - 2026-12-29
 
 ### Changed

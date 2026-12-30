@@ -133,6 +133,25 @@ class HistoryWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     "EnforceDoze paused — Shizuku stopped",
                     "Shizuku permission was lost on this phone. Re-grant access in Settings to resume Deep Doze.",
                 )
+            } else {
+                val pm = applicationContext.getSystemService(android.os.PowerManager::class.java)
+                val am = applicationContext.getSystemService(android.media.AudioManager::class.java)
+                val inCall = am != null && (
+                    am.mode == android.media.AudioManager.MODE_IN_CALL ||
+                        am.mode == android.media.AudioManager.MODE_IN_COMMUNICATION
+                    )
+                val shouldEnforce = pl.foxsoftware.batterywatch.domain.DozeParser.shouldEnforceDeepDoze(
+                    enabled = true,
+                    keepOnScreenOn = dozePrefs.keepForcedOnUnlock,
+                    allowWhileCharging = dozePrefs.allowWhileCharging,
+                    screenInteractive = pm?.isInteractive == true,
+                    charging = live.charging,
+                    inActiveCall = inCall,
+                    manuallyPaused = false,
+                )
+                if (shouldEnforce && pm?.isDeviceIdleMode != true) {
+                    pl.foxsoftware.batterywatch.doze.EnforceDozeService.ensureDeepDoze(applicationContext)
+                }
             }
         }
         runCatching {

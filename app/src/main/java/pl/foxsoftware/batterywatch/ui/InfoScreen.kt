@@ -142,7 +142,10 @@ fun InfoScreen(vm: MainViewModel) {
                 onClick = { vm.refreshTelemetry(probeSysfs = true) },
                 enabled = !telemetry.probing,
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = tokens.amber),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tokens.amber,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
             ) {
                 Text(if (telemetry.probing) "Probing System Nodes…" else "Refresh System Probe")
             }

@@ -6,13 +6,16 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.WallpaperManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +28,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import pl.foxsoftware.batterywatch.MainActivity
 import pl.foxsoftware.batterywatch.data.AppNames
 import pl.foxsoftware.batterywatch.data.BatteryAppPrefs
@@ -37,18 +42,24 @@ import pl.foxsoftware.batterywatch.domain.AppControlCodec
 import pl.foxsoftware.batterywatch.domain.BatteryTopologyDetector
 import pl.foxsoftware.batterywatch.domain.DeviceIdleSnapshot
 import pl.foxsoftware.batterywatch.domain.DozeController
+import pl.foxsoftware.batterywatch.domain.DozeParser
 import pl.foxsoftware.batterywatch.domain.TopologyInput
+import pl.foxsoftware.batterywatch.widgets.WidgetUpdater
 import kotlin.math.max
 
 /**
- * Foreground automation engine implementing:
- * 1. EnforceDoze-style Forced Deep Doze on screen-off (immediate or after user delay) + motion disable
+ * Background automation engine implementing:
+ * 1. Event-driven Always-On Forced Deep Doze (screen off AND screen on when enabled),
+ *    Light Doze preemption block, zero-shell fast path via `PowerManager.isDeviceIdleMode`,
+ *    and adaptive circuit-breaker backoff for maximum battery savings.
  * 2. Full forensic recording into DozeDb (duration, mode, mAh used, wakelocks breaking Doze, resisting apps)
  * 3. Optional Shizuku Auto-Close for user-selected apps when left or removed from Recents
+ * 4. Zero-polling wallpaper color listener updating all widgets whenever the phone wallpaper changes
  */
 class EnforceDozeService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val enforceMutex = Mutex()
     private lateinit var prefs: DozePrefs
     private lateinit var appPrefs: BatteryAppPrefs
     private lateinit var db: DozeDb
@@ -56,6 +67,8 @@ class EnforceDozeService : Service() {
     private lateinit var names: AppNames
 
     private var screenOffJob: Job? = null
+    private var enforceJob: Job? = null
+    private var watchdogJob: Job? = null
     private var autoCloseJob: Job? = null
 
     private var sessionStartTs: Long = 0L
@@ -64,19 +77,37 @@ class EnforceDozeService : Service() {
     private var sessionMode: String = "DEEP"
     private var sessionResistingApps = mutableSetOf<String>()
     private var sessionBreakerWakelocks = mutableSetOf<String>()
-    private var forcedActive = false
+    @Volatile private var forcedActive = false
+    @Volatile private var manuallyPausedUntilScreenOff = false
     private var userStopped = false
     private var holdingForeground = false
     private var holdingSharedLive = false
+    @Volatile private var consecutiveEnforceFailures = 0
+    @Volatile private var lastEnforceAttemptMs = 0L
 
     private val lastForegroundSeen = mutableMapOf<String, Long>()
     private var previousRecents: Set<String> = emptySet()
+
+    private val wallpaperListener = WallpaperManager.OnColorsChangedListener { _, which ->
+        if ((which and WallpaperManager.FLAG_SYSTEM) != 0) {
+            scope.launch {
+                runCatching { WidgetUpdater.updateAll(applicationContext) }
+            }
+        }
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> onScreenOff()
                 Intent.ACTION_SCREEN_ON -> onScreenOn()
+                Intent.ACTION_USER_PRESENT -> onUserPresent()
+                PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED,
+                ACTION_LIGHT_DEVICE_IDLE_MODE_CHANGED,
+                -> onIdleModeChanged()
+                Intent.ACTION_POWER_DISCONNECTED,
+                Intent.ACTION_POWER_CONNECTED,
+                -> onPowerStateChanged()
             }
         }
     }
@@ -97,35 +128,53 @@ class EnforceDozeService : Service() {
         prefs.lastServiceStartTs = System.currentTimeMillis()
         // Clear any leftover "EnforceDoze active" notification from older versions immediately.
         getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
-        registerReceiver(
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
             screenReceiver,
             IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+                addAction(ACTION_LIGHT_DEVICE_IDLE_MODE_CHANGED)
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction(Intent.ACTION_POWER_DISCONNECTED)
             },
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        runCatching {
+            WallpaperManager.getInstance(this)
+                .addOnColorsChangedListener(wallpaperListener, Handler(Looper.getMainLooper()))
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        val action = intent?.action
+        val explicitAction = action in setOf(ACTION_FORCE_NOW, ACTION_EXIT_NOW, ACTION_SYNC_CONFIG, ACTION_ENSURE_DEEP)
+        when (action) {
             ACTION_STOP -> {
                 userStopped = true
+                manuallyPausedUntilScreenOff = false
                 screenOffJob?.cancel()
+                enforceJob?.cancel()
+                watchdogJob?.cancel()
                 autoCloseJob?.cancel()
                 EnforceDozeKeepAlive.cancel(this)
                 prefs.rapidKillCount = 0
                 DozeNotifier.clearDozeTurnedOffAlert(this)
                 scope.launch {
-                    val wasForced = prefs.forcedActive || forcedActive
-                    val hadConstants = prefs.constantsApplied
-                    if (wasForced || hadConstants) {
-                        DozeController.exitForcedDoze(
-                            reenableMotion = prefs.disableMotion,
-                            restoreConstants = hadConstants,
-                        )
-                        forcedActive = false
-                        prefs.forcedActive = false
-                        prefs.constantsApplied = false
+                    enforceMutex.withLock {
+                        val wasForced = prefs.forcedActive || forcedActive
+                        val hadConstants = prefs.constantsApplied
+                        if (wasForced || hadConstants) {
+                            DozeController.exitForcedDoze(
+                                reenableMotion = true,
+                                restoreConstants = hadConstants,
+                            )
+                            forcedActive = false
+                            prefs.forcedActive = false
+                            prefs.constantsApplied = false
+                        }
                     }
                 }
                 _running.value = false
@@ -135,48 +184,89 @@ class EnforceDozeService : Service() {
             }
             ACTION_RESTORE -> {
                 prefs.enabled = true
+                manuallyPausedUntilScreenOff = false
                 prefs.rapidKillCount = 0
                 DozeNotifier.clearDozeTurnedOffAlert(this)
             }
-            ACTION_FORCE_NOW -> scope.launch {
-                DozeController.selfExempt(packageName)
-                val snap = DozeController.forceDeepDoze(
-                    disableMotion = prefs.disableMotion,
-                    tuneConstants = prefs.tuneDozeConstants,
-                )
-                forcedActive = true
-                prefs.forcedActive = true
-                if (prefs.tuneDozeConstants) prefs.constantsApplied = true
-                _currentState.value = snap
-                db.logEvent(
-                    "FORCED_DEEP",
-                    snap.deepState,
-                    "Manual Deep Doze (mState=${snap.deepState}, tuned=${snap.tunedConstantsActive})",
-                )
-            }
-            ACTION_EXIT_NOW -> scope.launch {
-                val snap = DozeController.exitForcedDoze(
-                    reenableMotion = prefs.disableMotion,
-                    restoreConstants = prefs.constantsApplied,
-                )
-                forcedActive = false
-                prefs.forcedActive = false
-                prefs.constantsApplied = false
-                _currentState.value = snap
-                db.logEvent("UNFORCE", snap.deepState, "Manual exit & restored OEM Doze defaults")
-            }
-            ACTION_SYNC_CONFIG -> scope.launch {
-                if (prefs.enabled && ShizukuShell.hasPermission()) {
-                    DozeController.selfExempt(packageName)
-                    if (prefs.tuneDozeConstants) {
-                        val ok = DozeController.applyDozeConstants()
-                        if (ok) prefs.constantsApplied = true
-                    } else if (prefs.constantsApplied) {
-                        DozeController.restoreDozeConstants()
-                        prefs.constantsApplied = false
+            ACTION_FORCE_NOW -> {
+                manuallyPausedUntilScreenOff = false
+                consecutiveEnforceFailures = 0
+                scope.launch {
+                    enforceMutex.withLock {
+                        DozeController.selfExempt(packageName)
+                        val snap = DozeController.forceDeepDoze(
+                            disableMotion = prefs.disableMotion,
+                            tuneConstants = prefs.tuneDozeConstants,
+                        )
+                        forcedActive = snap.isDeepDoze || snap.forceIdle
+                        prefs.forcedActive = forcedActive
+                        if (snap.tunedConstantsActive) prefs.constantsApplied = true
+                        _currentState.value = snap
+                        db.logEvent(
+                            "FORCED_DEEP",
+                            snap.deepState,
+                            "Manual Deep Doze (mState=${snap.deepState}, mLight=${snap.lightState}, tuned=${snap.tunedConstantsActive})",
+                        )
                     }
-                    _currentState.value = DozeController.queryState()
-                    DozeNotifier.clearDozeTurnedOffAlert(this@EnforceDozeService)
+                    if (prefs.enabled && !manuallyPausedUntilScreenOff) startDozeWatchdog()
+                }
+            }
+            ACTION_EXIT_NOW -> {
+                manuallyPausedUntilScreenOff = true
+                enforceJob?.cancel()
+                watchdogJob?.cancel()
+                scope.launch {
+                    enforceMutex.withLock {
+                        val snap = DozeController.exitForcedDoze(
+                            reenableMotion = prefs.disableMotion,
+                            restoreConstants = false,
+                        )
+                        forcedActive = false
+                        prefs.forcedActive = false
+                        _currentState.value = snap
+                        db.logEvent("UNFORCE", snap.deepState, "Manual exit until next screen-off (Light Doze & motion restored)")
+                    }
+                }
+            }
+            ACTION_SYNC_CONFIG,
+            ACTION_ENSURE_DEEP,
+            -> {
+                manuallyPausedUntilScreenOff = false
+                consecutiveEnforceFailures = 0
+                scope.launch {
+                    if (prefs.enabled && ShizukuShell.hasPermission()) {
+                        DozeController.selfExempt(packageName)
+                        if (prefs.tuneDozeConstants) {
+                            val ok = DozeController.applyDozeConstants()
+                            if (ok) prefs.constantsApplied = true
+                        } else if (prefs.constantsApplied) {
+                            DozeController.restoreDozeConstants()
+                            prefs.constantsApplied = false
+                        }
+                        DozeNotifier.clearDozeTurnedOffAlert(this@EnforceDozeService)
+                        val pm = getSystemService(PowerManager::class.java)
+                        val live = reader.live()
+                        val shouldEnforce = DozeParser.shouldEnforceDeepDoze(
+                            enabled = prefs.enabled,
+                            keepOnScreenOn = prefs.keepForcedOnUnlock,
+                            allowWhileCharging = prefs.allowWhileCharging,
+                            screenInteractive = pm?.isInteractive == true,
+                            charging = live.charging,
+                            inActiveCall = isInActiveCall(),
+                            manuallyPaused = manuallyPausedUntilScreenOff,
+                        )
+                        if (shouldEnforce) {
+                            scheduleEnforceDeepDoze(
+                                reason = if (action == ACTION_ENSURE_DEEP) "ensure_deep" else "config_sync",
+                                delayMs = 0L,
+                                forceShellCheck = true,
+                            )
+                            startDozeWatchdog()
+                        } else {
+                            watchdogJob?.cancel()
+                            _currentState.value = DozeController.queryState()
+                        }
+                    }
                 }
             }
         }
@@ -228,28 +318,35 @@ class EnforceDozeService : Service() {
         val pm = getSystemService(PowerManager::class.java)
         val screenInteractive = pm?.isInteractive == true
 
-        // Self-exempt on startup (burakgon/stop pattern), keep tuned constants applied,
-        // and recover motion sensors if a previous kill left them disabled while unlocked.
-        scope.launch {
-            if (ShizukuShell.hasPermission()) {
-                DozeController.selfExempt(packageName)
-                if (prefs.enabled && prefs.tuneDozeConstants && !prefs.constantsApplied) {
-                    val ok = DozeController.applyDozeConstants()
-                    if (ok) prefs.constantsApplied = true
-                }
-                val snap = DozeController.queryState()
-                _currentState.value = snap
-                if (screenInteractive && !prefs.keepForcedOnUnlock && !forcedActive && snap.motionEnabled == false) {
-                    DozeController.reenableMotionSensors()
-                }
-                DozeNotifier.clearDozeTurnedOffAlert(this@EnforceDozeService)
-            }
+        if (screenInteractive) {
+            startAutoCloseLoop()
         }
 
-        if (!screenInteractive && pm != null) {
-            if (prefs.enabled && screenOffJob?.isActive != true) onScreenOff()
-        } else {
-            startAutoCloseLoop()
+        if (!explicitAction) {
+            // Self-exempt on startup (burakgon/stop pattern), keep tuned constants applied,
+            // and recover motion sensors if a previous kill left them disabled while unlocked.
+            scope.launch {
+                if (ShizukuShell.hasPermission()) {
+                    DozeController.selfExempt(packageName)
+                    if (prefs.enabled && prefs.tuneDozeConstants && !prefs.constantsApplied) {
+                        val ok = DozeController.applyDozeConstants()
+                        if (ok) prefs.constantsApplied = true
+                    }
+                    val snap = DozeController.queryState()
+                    _currentState.value = snap
+                    if (screenInteractive && !prefs.keepForcedOnUnlock && !forcedActive && snap.motionEnabled == false) {
+                        DozeController.reenableMotionSensors()
+                    }
+                    DozeNotifier.clearDozeTurnedOffAlert(this@EnforceDozeService)
+                }
+            }
+
+            if (!screenInteractive && pm != null) {
+                if (prefs.enabled && screenOffJob?.isActive != true) onScreenOff()
+            } else if (prefs.enabled && prefs.keepForcedOnUnlock && !manuallyPausedUntilScreenOff) {
+                scheduleEnforceDeepDoze("startup_screen_on", delayMs = 400L)
+                startDozeWatchdog()
+            }
         }
         return START_STICKY
     }
@@ -274,22 +371,211 @@ class EnforceDozeService : Service() {
         holdingSharedLive = false
     }
 
-    private fun buildStatusText(): String = buildList {
-        if (prefs.enabled) {
-            val d = if (prefs.delaySeconds == 0) "immediate" else "${prefs.delaySeconds}s delay"
-            val tag = if (prefs.tuneDozeConstants) " · Tuned" else ""
-            add("Deep Doze ($d$tag)")
-        }
-        if (prefs.autoCloseEnabled) add("Auto-Close (${prefs.autoClosePackages.size} apps)")
-    }.joinToString(" · ").ifEmpty { "Monitoring idle & background state" }
-
     private fun isInActiveCall(): Boolean {
         val am = getSystemService(android.media.AudioManager::class.java) ?: return false
         return am.mode == android.media.AudioManager.MODE_IN_CALL ||
             am.mode == android.media.AudioManager.MODE_IN_COMMUNICATION
     }
 
+    /**
+     * Event-driven, mutex-serialized Deep Doze enforcer with a zero-shell fast path
+     * (`PowerManager.isDeviceIdleMode`) and exponential circuit-breaker backoff.
+     */
+    private fun scheduleEnforceDeepDoze(
+        reason: String,
+        delayMs: Long = 0L,
+        forceShellCheck: Boolean = false,
+    ) {
+        if (!prefs.enabled || manuallyPausedUntilScreenOff) return
+        enforceJob?.cancel()
+        enforceJob = scope.launch {
+            if (delayMs > 0L) delay(delayMs)
+            if (!isActive) return@launch
+            executeEnforceDeepDoze(reason, forceShellCheck)
+        }
+    }
+
+    private suspend fun executeEnforceDeepDoze(reason: String, forceShellCheck: Boolean) {
+        val pm = getSystemService(PowerManager::class.java)
+        val live = reader.live()
+        val shouldEnforce = DozeParser.shouldEnforceDeepDoze(
+            enabled = prefs.enabled,
+            keepOnScreenOn = prefs.keepForcedOnUnlock,
+            allowWhileCharging = prefs.allowWhileCharging,
+            screenInteractive = pm?.isInteractive == true,
+            charging = live.charging,
+            inActiveCall = isInActiveCall(),
+            manuallyPaused = manuallyPausedUntilScreenOff,
+        )
+        if (!shouldEnforce) return
+
+        // Zero-shell fast path: if kernel/system already confirms Deep Doze and constants are applied, spend 0 mW!
+        if (!forceShellCheck && pm?.isDeviceIdleMode == true && (!prefs.tuneDozeConstants || prefs.constantsApplied)) {
+            consecutiveEnforceFailures = 0
+            if (!_currentState.value.isDeepDoze) {
+                _currentState.value = _currentState.value.copy(deepState = "IDLE", lightState = "OVERRIDE", forceIdle = true)
+            }
+            return
+        }
+
+        if (!ShizukuShell.hasPermission()) return
+
+        val backoffMs = DozeParser.enforceBackoffMs(consecutiveEnforceFailures)
+        val elapsedSinceLast = System.currentTimeMillis() - lastEnforceAttemptMs
+        if (!forceShellCheck && backoffMs > 0L && elapsedSinceLast < backoffMs) {
+            return
+        }
+
+        enforceMutex.withLock {
+            val pmNow = getSystemService(PowerManager::class.java)
+            val liveNow = reader.live()
+            if (!DozeParser.shouldEnforceDeepDoze(
+                    enabled = prefs.enabled,
+                    keepOnScreenOn = prefs.keepForcedOnUnlock,
+                    allowWhileCharging = prefs.allowWhileCharging,
+                    screenInteractive = pmNow?.isInteractive == true,
+                    charging = liveNow.charging,
+                    inActiveCall = isInActiveCall(),
+                    manuallyPaused = manuallyPausedUntilScreenOff,
+                )
+            ) {
+                return
+            }
+            if (!forceShellCheck && pmNow?.isDeviceIdleMode == true && (!prefs.tuneDozeConstants || prefs.constantsApplied)) {
+                consecutiveEnforceFailures = 0
+                return
+            }
+            lastEnforceAttemptMs = System.currentTimeMillis()
+            val needTune = prefs.tuneDozeConstants && (!prefs.constantsApplied || !_currentState.value.tunedConstantsActive)
+            val after = DozeController.forceDeepDoze(
+                disableMotion = prefs.disableMotion,
+                tuneConstants = needTune,
+            )
+            forcedActive = after.isDeepDoze || after.forceIdle
+            prefs.forcedActive = forcedActive
+            if (after.tunedConstantsActive) prefs.constantsApplied = true
+            _currentState.value = after
+
+            if (after.isDeepDoze) {
+                consecutiveEnforceFailures = 0
+                if (sessionStartTs > 0L && pmNow?.isInteractive != true) {
+                    sessionMode = "FORCED_DEEP"
+                }
+                val evType = if (reason == "screen_off" || reason == "startup_screen_on") "FORCED_DEEP" else "RE_ENFORCE"
+                db.logEvent(
+                    evType,
+                    after.deepState,
+                    "$reason: mState=${after.deepState}, mLight=${after.lightState}, motion=${after.motionEnabled ?: false}, tuned=${after.tunedConstantsActive}",
+                )
+            } else {
+                consecutiveEnforceFailures = (consecutiveEnforceFailures + 1).coerceAtMost(10)
+                db.logEvent(
+                    "RE_ENFORCE",
+                    after.deepState,
+                    "$reason: attempted Deep Doze → mState=${after.deepState}, mLight=${after.lightState} (retry #${consecutiveEnforceFailures})",
+                )
+            }
+        }
+    }
+
+    private fun onIdleModeChanged() {
+        if (!prefs.enabled || manuallyPausedUntilScreenOff) return
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm?.isDeviceIdleMode == true) {
+            consecutiveEnforceFailures = 0
+            if (!_currentState.value.isDeepDoze) {
+                _currentState.value = _currentState.value.copy(deepState = "IDLE", lightState = "OVERRIDE", forceIdle = true)
+            }
+            return
+        }
+        // Dropped out of Deep Doze (or Light Doze activated) — snap right back into Deep Doze!
+        scheduleEnforceDeepDoze("idle_drop_guard", delayMs = 800L)
+    }
+
+    private fun onUserPresent() {
+        if (!prefs.enabled || !prefs.keepForcedOnUnlock || manuallyPausedUntilScreenOff) return
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm?.isDeviceIdleMode != true) {
+            scheduleEnforceDeepDoze("unlock_guard", delayMs = 700L)
+        }
+    }
+
+    private fun onPowerStateChanged() {
+        if (!prefs.enabled || manuallyPausedUntilScreenOff) return
+        val pm = getSystemService(PowerManager::class.java)
+        val live = reader.live()
+        if (DozeParser.shouldEnforceDeepDoze(
+                enabled = prefs.enabled,
+                keepOnScreenOn = prefs.keepForcedOnUnlock,
+                allowWhileCharging = prefs.allowWhileCharging,
+                screenInteractive = pm?.isInteractive == true,
+                charging = live.charging,
+                inActiveCall = isInActiveCall(),
+                manuallyPaused = manuallyPausedUntilScreenOff,
+            ) && pm?.isDeviceIdleMode != true
+        ) {
+            scheduleEnforceDeepDoze("power_change_guard", delayMs = 800L)
+        }
+    }
+
+    /**
+     * Ultra-low-power adaptive safety watchdog (runs while Force Deep Doze is enabled,
+     * both screen-off and screen-on when `keepForcedOnUnlock` is ON).
+     * Always checks `PowerManager.isDeviceIdleMode` in-process first -> ZERO Shizuku calls when Deep Doze holds!
+     */
+    private fun startDozeWatchdog() {
+        if (!prefs.enabled || manuallyPausedUntilScreenOff || watchdogJob?.isActive == true) return
+        watchdogJob = scope.launch {
+            var stableChecks = if (getSystemService(PowerManager::class.java)?.isDeviceIdleMode == true) 1 else 0
+            while (isActive && prefs.enabled && !manuallyPausedUntilScreenOff) {
+                delay(DozeParser.nextWatchdogDelayMs(stableChecks))
+                if (!isActive || !prefs.enabled || manuallyPausedUntilScreenOff) break
+                val pm = getSystemService(PowerManager::class.java)
+                val live = reader.live()
+                if (!DozeParser.shouldEnforceDeepDoze(
+                        enabled = prefs.enabled,
+                        keepOnScreenOn = prefs.keepForcedOnUnlock,
+                        allowWhileCharging = prefs.allowWhileCharging,
+                        screenInteractive = pm?.isInteractive == true,
+                        charging = live.charging,
+                        inActiveCall = isInActiveCall(),
+                        manuallyPaused = manuallyPausedUntilScreenOff,
+                    )
+                ) {
+                    continue
+                }
+                // Zero-shell fast check when Deep Doze is still holding!
+                if (pm?.isDeviceIdleMode == true && (!prefs.tuneDozeConstants || prefs.constantsApplied)) {
+                    stableChecks++
+                    continue
+                }
+                if (!ShizukuShell.hasPermission()) continue
+                stableChecks = 0
+                if (pm?.isInteractive != true && sessionStartTs > 0L) {
+                    val locks = DozeController.queryActiveWakelocks()
+                    locks.take(5).forEach { wl ->
+                        sessionBreakerWakelocks += "${wl.tag} (${wl.durationText})"
+                        wl.uid?.let { uid -> sessionResistingApps += names.packageOf(uid) ?: "UID $uid" }
+                    }
+                    val reStop = buildSet {
+                        if (prefs.autoCloseEnabled) addAll(prefs.autoClosePackages)
+                        if (prefs.enforceRestrictedOnScreenOff) addAll(prefs.enforcedRestrictedPackages)
+                    }.filterNot { AppControlCodec.isProtected(it, packageName) }
+                    if (reStop.isNotEmpty()) {
+                        DozeController.forceStopPackagesBatch(reStop)
+                    }
+                }
+                executeEnforceDeepDoze("watchdog", forceShellCheck = false)
+                if (pm?.isDeviceIdleMode == true || _currentState.value.isDeepDoze) {
+                    stableChecks = 1
+                }
+            }
+        }
+    }
+
     private fun onScreenOff() {
+        manuallyPausedUntilScreenOff = false
+        consecutiveEnforceFailures = 0
         autoCloseJob?.cancel()
         autoCloseJob = null
         screenOffJob?.cancel()
@@ -358,6 +644,16 @@ class EnforceDozeService : Service() {
                 return@launch
             }
 
+            // Fast path if Deep Doze was already kept ON across screen-on!
+            if (pm?.isDeviceIdleMode == true && (!prefs.tuneDozeConstants || prefs.constantsApplied)) {
+                sessionMode = "FORCED_DEEP"
+                if (!_currentState.value.isDeepDoze) {
+                    _currentState.value = _currentState.value.copy(deepState = "IDLE", lightState = "OVERRIDE", forceIdle = true)
+                }
+                startDozeWatchdog()
+                return@launch
+            }
+
             // Brief settle when immediate (0s) so DeviceIdleController finishes processing SCREEN_OFF
             val delayMs = if (prefs.delaySeconds > 0) prefs.delaySeconds * 1000L else 600L
             delay(delayMs)
@@ -375,82 +671,12 @@ class EnforceDozeService : Service() {
 
             val preSnap = DozeController.queryState()
             preSnap.whitelistUserApps.forEach { sessionResistingApps += "$it (exempt)" }
-
-            // Avoid redundant applyDozeConstants() + extra dumpsys verify when already applied.
-            val needTune = prefs.tuneDozeConstants && (!prefs.constantsApplied || !preSnap.tunedConstantsActive)
-            val after = DozeController.forceDeepDoze(
-                disableMotion = prefs.disableMotion,
-                tuneConstants = needTune,
-            )
-            forcedActive = true
-            prefs.forcedActive = true
-            if (needTune) prefs.constantsApplied = true
-            _currentState.value = after
-            sessionMode = when {
-                after.isDeepDoze -> "FORCED_DEEP"
-                after.isLightDoze -> "LIGHT"
-                else -> "DEEP"
+            if (prefs.tuneDozeConstants && preSnap.tunedConstantsActive) {
+                prefs.constantsApplied = true
             }
-            db.logEvent(
-                "FORCED_DEEP",
-                after.deepState,
-                "mState=${after.deepState}, mLight=${after.lightState}, motion=${after.motionEnabled ?: false}, tuned=${after.tunedConstantsActive}",
-            )
 
-            // Adaptive watchdog loop while screen stays off:
-            // Starts at 3m to catch immediate OriginOS drops, then backs off (10m -> 20m -> 30m)
-            // once Deep Doze is steady — ~10x fewer overnight wakeups!
-            var confirmedDeepOnce = after.isDeepDoze
-            var stableChecks = if (after.isDeepDoze) 1 else 0
-            while (isActive && sessionStartTs > 0L && prefs.enabled && pm?.isInteractive != true) {
-                delay(pl.foxsoftware.batterywatch.domain.DozeParser.nextWatchdogDelayMs(stableChecks))
-                if (!isActive || sessionStartTs <= 0L || !prefs.enabled || pm?.isInteractive == true) break
-                if (!ShizukuShell.hasPermission()) break
-
-                val cur = DozeController.queryState()
-                _currentState.value = cur
-                when {
-                    cur.isDeepDoze -> {
-                        stableChecks++
-                        if (!confirmedDeepOnce) {
-                            confirmedDeepOnce = true
-                            db.logEvent("ENTER_DEEP", cur.deepState, "Confirmed Deep Doze (tuned=${cur.tunedConstantsActive})")
-                        }
-                    }
-                    cur.isMaintenance -> {
-                        db.logEvent("MAINTENANCE", cur.deepState, "Brief maintenance window active")
-                    }
-                    else -> {
-                        stableChecks = 0
-                        val locks = DozeController.queryActiveWakelocks()
-                        locks.take(5).forEach { wl ->
-                            sessionBreakerWakelocks += "${wl.tag} (${wl.durationText})"
-                            wl.uid?.let { uid -> sessionResistingApps += names.packageOf(uid) ?: "UID $uid" }
-                        }
-                        val reStop = buildSet {
-                            if (prefs.autoCloseEnabled) addAll(prefs.autoClosePackages)
-                            if (prefs.enforceRestrictedOnScreenOff) addAll(prefs.enforcedRestrictedPackages)
-                        }.filterNot { AppControlCodec.isProtected(it, packageName) }
-                        if (reStop.isNotEmpty()) {
-                            DozeController.forceStopPackagesBatch(reStop)
-                        }
-                        val re = DozeController.forceDeepDoze(
-                            disableMotion = prefs.disableMotion,
-                            tuneConstants = prefs.tuneDozeConstants && !cur.tunedConstantsActive,
-                        )
-                        _currentState.value = re
-                        db.logEvent(
-                            "RE_ENFORCE",
-                            re.deepState,
-                            "Dropped to ${cur.deepState}; re-forced Deep Doze → ${re.deepState}",
-                        )
-                        if (re.isDeepDoze) {
-                            sessionMode = "FORCED_DEEP"
-                            stableChecks = 1
-                        }
-                    }
-                }
-            }
+            executeEnforceDeepDoze("screen_off", forceShellCheck = true)
+            startDozeWatchdog()
         }
     }
 
@@ -525,25 +751,30 @@ class EnforceDozeService : Service() {
             }
             sessionStartTs = 0L
 
-            val shouldUnforce = !prefs.keepForcedOnUnlock && (
-                forcedActive || prefs.forcedActive ||
+            if (!prefs.keepForcedOnUnlock) {
+                watchdogJob?.cancel()
+                watchdogJob = null
+                val shouldUnforce = forcedActive || prefs.forcedActive ||
                     (prefs.enabled && ShizukuShell.hasPermission() &&
                         (observedEndState ?: DozeController.queryState().also { observedEndState = it }).forceIdle)
-                )
-            if (shouldUnforce) {
-                // Keep Comatose+ Doze constants applied while EnforceDoze toggle remains ON!
-                // Only unforce the transient idle lock so notifications & network wake cleanly.
-                val restored = DozeController.exitForcedDoze(
-                    reenableMotion = prefs.disableMotion,
-                    restoreConstants = false,
-                )
-                forcedActive = false
-                prefs.forcedActive = false
-                _currentState.value = restored
-                db.logEvent("UNFORCE", restored.deepState, "Screen on: paused idle lock (EnforceDoze stays armed)")
-            } else if (prefs.keepForcedOnUnlock && (forcedActive || prefs.forcedActive)) {
-                _currentState.value = observedEndState ?: DozeController.queryState()
-                db.logEvent("KEEP_FORCED", _currentState.value.deepState, "Kept Forced Deep Doze locked across unlock")
+                if (shouldUnforce) {
+                    val restored = DozeController.exitForcedDoze(
+                        reenableMotion = prefs.disableMotion,
+                        restoreConstants = false,
+                    )
+                    forcedActive = false
+                    prefs.forcedActive = false
+                    _currentState.value = restored
+                    db.logEvent("UNFORCE", restored.deepState, "Screen on: paused idle lock (EnforceDoze stays armed)")
+                }
+            } else if (prefs.enabled && !manuallyPausedUntilScreenOff) {
+                // Non-negotiable Always-On Deep Doze: never exit on screen-on; re-enforce immediately if ROM dropped it.
+                _currentState.value = observedEndState ?: _currentState.value
+                val pm = getSystemService(PowerManager::class.java)
+                if (pm?.isDeviceIdleMode != true) {
+                    scheduleEnforceDeepDoze("screen_on_hold", delayMs = 750L)
+                }
+                startDozeWatchdog()
             }
             startAutoCloseLoop()
         }
@@ -711,7 +942,10 @@ class EnforceDozeService : Service() {
             EnforceDozeKeepAlive.schedule(this, "service_destroyed")
         }
         runCatching { unregisterReceiver(screenReceiver) }
+        runCatching { WallpaperManager.getInstance(this).removeOnColorsChangedListener(wallpaperListener) }
         screenOffJob?.cancel()
+        enforceJob?.cancel()
+        watchdogJob?.cancel()
         autoCloseJob?.cancel()
         scope.cancel()
         _running.value = false
@@ -727,6 +961,8 @@ class EnforceDozeService : Service() {
         private const val ACTION_FORCE_NOW = "pl.foxsoftware.batterywatch.FORCE_DOZE_NOW"
         private const val ACTION_EXIT_NOW = "pl.foxsoftware.batterywatch.EXIT_DOZE_NOW"
         private const val ACTION_SYNC_CONFIG = "pl.foxsoftware.batterywatch.SYNC_ENFORCE_DOZE_CONFIG"
+        private const val ACTION_ENSURE_DEEP = "pl.foxsoftware.batterywatch.ENSURE_DEEP_DOZE"
+        private const val ACTION_LIGHT_DEVICE_IDLE_MODE_CHANGED = "android.os.action.LIGHT_DEVICE_IDLE_MODE_CHANGED"
         private const val EXTRA_SHARED_LIVE_FGS = "shared_live_fgs"
         private const val EXTRA_DETACH_SILENTLY = "detach_silently"
 
@@ -772,6 +1008,14 @@ class EnforceDozeService : Service() {
         fun syncConfig(context: Context) {
             if (_running.value) {
                 runCatching { context.startService(Intent(context, EnforceDozeService::class.java).setAction(ACTION_SYNC_CONFIG)) }
+            } else {
+                sync(context)
+            }
+        }
+
+        fun ensureDeepDoze(context: Context) {
+            if (_running.value) {
+                runCatching { context.startService(Intent(context, EnforceDozeService::class.java).setAction(ACTION_ENSURE_DEEP)) }
             } else {
                 sync(context)
             }

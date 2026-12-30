@@ -108,7 +108,7 @@
                         android:layout_height="match_parent"
                         android:contentDescription="@null"
                         android:scaleType="fitXY"
-                        android:src="@drawable/widget_pill_amber" />
+                        android:src="@drawable/widget_bg_tile" />
 
                     <TextView
                         android:id="@+id/widget_dyn_eta"

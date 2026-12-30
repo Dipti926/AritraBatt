@@ -179,9 +179,9 @@ class DozePrefs(context: Context) {
         get() = sp.getBoolean("tune_doze_constants", true)
         set(v) = sp.edit().putBoolean("tune_doze_constants", v).apply()
 
-    /** Keep Forced Deep Doze active even across screen unlocks until the user taps Exit Doze or disables it. */
+    /** Keep Forced Deep Doze active even while screen is on / unlocked until the user taps Exit Doze or disables it. */
     var keepForcedOnUnlock: Boolean
-        get() = sp.getBoolean("keep_forced_on_unlock", false)
+        get() = sp.getBoolean("keep_forced_on_unlock", true)
         set(v) = sp.edit().putBoolean("keep_forced_on_unlock", v).apply()
 
     /** Persisted flag so START_STICKY restarts on OriginOS remember Force Deep Doze was active. */

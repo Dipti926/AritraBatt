@@ -6,21 +6,27 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -124,13 +131,19 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                     shizuku.granted -> Button(
                         onClick = vm::grantPermissionsViaShizuku,
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = tokens.amber),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.amber,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
                         modifier = Modifier.weight(1f),
                     ) { Text("Grant via Shizuku") }
                     shizuku.running -> Button(
                         onClick = vm::requestShizuku,
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = tokens.amber),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.amber,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
                         modifier = Modifier.weight(1f),
                     ) { Text("Allow Shizuku") }
                 }
@@ -175,6 +188,10 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                         onClick = { vm.setTopologyMode(mode) },
                         label = { Text(label) },
                         shape = RoundedCornerShape(14.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
                     )
                 }
             }
@@ -255,6 +272,10 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                         onClick = { vm.setLiveNotifInterval(sec) },
                         label = { Text("${sec}s") },
                         shape = RoundedCornerShape(12.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
                     )
                 }
             }
@@ -295,7 +316,7 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("Force Deep Doze (EnforceDoze)", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Forces & re-enforces Deep Doze via Shizuku and survives clearing from Recents (auto-recovery + self-exemption). Runs silently with no shade notification — alerts only if recovery fails.",
+                        "Forces & locks Deep Doze continuously via Shizuku (even when screen is on) and survives clearing from Recents. Blocks Light Doze and wake drops automatically.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -312,11 +333,11 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                 StatusPill(
                     text = when {
                         !shizuku.granted -> "Shizuku needed to force Deep Doze"
-                        activeDozeSnap.isDeepDoze && activeDozeSnap.forceIdle -> "State: Forced Deep Doze"
+                        activeDozeSnap.isDeepDoze && activeDozeSnap.forceIdle -> "State: Forced Deep Doze ✓"
                         activeDozeSnap.isDeepDoze -> "State: Deep Doze"
                         activeDozeSnap.isLightDoze -> "State: Light Doze"
                         activeDozeSnap.deepState != "UNKNOWN" -> "State: ${activeDozeSnap.modeLabel}"
-                        else -> "Ready · Waiting for screen-off"
+                        else -> "Ready · Waiting for enforcement"
                     },
                     color = when {
                         !shizuku.granted -> tokens.warning
@@ -357,6 +378,10 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                         onClick = { vm.setDozeDelay(sec) },
                         label = { Text(lbl) },
                         shape = RoundedCornerShape(12.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
                     )
                 }
             }
@@ -377,15 +402,15 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Keep Forced Across Unlock", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text("Keeps mForceIdle locked ON even when you unlock the phone until you tap Exit Doze (may delay notifications).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Always-On Deep Doze (Screen On Too)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text("Keeps Deep Doze locked ON even while the screen is on and immediately blocks Light Doze or wake drops (non-negotiable max battery mode).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = dozeKeepForced, onCheckedChange = vm::setDozeKeepForcedOnUnlock)
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Allow While Charging", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text("Also force Deep Doze when the screen is off on a charger.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Also keep Deep Doze active while plugged into a charger.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = dozeAllowCharging, onCheckedChange = vm::setDozeAllowCharging)
             }
@@ -402,7 +427,10 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                     onClick = vm::forceDozeNow,
                     enabled = shizuku.granted,
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = tokens.amber),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.amber,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
                     modifier = Modifier.weight(1f),
                 ) { Text("Force Now", maxLines = 1) }
                 OutlinedButton(
@@ -440,6 +468,10 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                         onClick = { vm.setAutoCloseDelay(sec) },
                         label = { Text(lbl) },
                         shape = RoundedCornerShape(12.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
                     )
                 }
             }
@@ -574,19 +606,59 @@ fun SettingsScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
 
         // --- APPEARANCE (Material 3 Expressive Theme Selector) ---
         ExpressiveCard {
-            Text("Appearance · Material 3 Expressive", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
+            Text("Appearance · Dynamic Wallpaper Theme", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Adapts automatically to your phone's wallpaper (zero background polling).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(tokens.nestedSurface)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Live Wallpaper Palette",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                listOf(
+                    MaterialTheme.colorScheme.primary,
+                    MaterialTheme.colorScheme.primaryContainer,
+                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                    MaterialTheme.colorScheme.tertiary,
+                ).forEach { swatch ->
+                    Box(
+                        Modifier.size(20.dp)
+                            .clip(CircleShape)
+                            .background(swatch)
+                            .border(1.dp, tokens.cardBorder, CircleShape),
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
+                    AppThemeMode.DYNAMIC_AMOLED to "Dynamic AMOLED",
+                    AppThemeMode.DYNAMIC_SYSTEM to "Dynamic Auto",
+                    AppThemeMode.EXPRESSIVE_LIGHT to "Dynamic Light",
                     AppThemeMode.AMOLED_AMBER to "AMOLED Amber",
-                    AppThemeMode.DYNAMIC_SYSTEM to "Dynamic You",
-                    AppThemeMode.EXPRESSIVE_LIGHT to "Light",
                 ).forEach { (m, label) ->
                     FilterChip(
                         selected = themeMode == m,
                         onClick = { vm.setThemeMode(m) },
                         label = { Text(label) },
                         shape = RoundedCornerShape(14.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
                     )
                 }
             }

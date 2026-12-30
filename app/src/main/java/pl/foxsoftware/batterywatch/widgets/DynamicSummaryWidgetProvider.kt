@@ -87,48 +87,39 @@ class DynamicSummaryWidgetProvider : AppWidgetProvider() {
 
             for (id in appWidgetIds) {
                 val style = WidgetStyleStore.load(context, id, defaultDynamic = true)
-                val useDyn = style.useDynamicColors
-
-                val cardBase = if (useDyn) dyn.cardBg else null
-                val isDark = if (useDyn) dyn.isDark else style.darkCardBase
-                val fg = if (useDyn) dyn.onSurface else style.textColor
-                val fgMuted = if (useDyn) dyn.onSurfaceMuted else style.mutedTextColor
-                val accent = if (useDyn) dyn.primaryAccent else style.accentColor
-                val heroPillBg = if (useDyn) dyn.primaryContainer else style.accentPillBg
-                val heroPillFg = if (useDyn) dyn.onPrimaryContainer else style.accentColor
-                val tileBgColor = if (useDyn) dyn.surfaceContainer else if (isDark) 0xFF1A1A22.toInt() else 0xFFE6E6EE.toInt()
-                val secPillBg = if (useDyn) dyn.secondaryContainer else tileBgColor
-                val secPillFg = if (useDyn) dyn.onSecondaryContainer else fg
+                val colors = WidgetStyleStore.resolveEffectiveColors(style, dyn)
 
                 val bgBmp = WidgetBitmapRenderer.renderCardBackground(
                     style = style,
-                    widthPx = 700,
-                    heightPx = 330,
-                    cornerPx = 54f,
-                    overrideBaseColor = cardBase,
-                    isDarkOverride = isDark,
+                    widthPx = 440,
+                    heightPx = 210,
+                    cornerPx = 36f,
+                    overrideBaseColor = colors.cardBase,
+                    isDarkOverride = colors.isDark,
+                    overrideBorderColor = colors.cardBorder,
                 )
                 val etaPillBmp = WidgetBitmapRenderer.renderTonalSurface(
-                    color = heroPillBg,
+                    color = colors.heroPillBg,
                     opacityPct = style.bgOpacityPct.coerceAtLeast(35),
-                    widthPx = 280,
-                    heightPx = 74,
-                    cornerPx = 37f,
+                    widthPx = 180,
+                    heightPx = 48,
+                    cornerPx = 24f,
                 )
                 val statTileBmp = WidgetBitmapRenderer.renderTonalSurface(
-                    color = secPillBg,
+                    color = colors.secPillBg,
                     opacityPct = style.bgOpacityPct.coerceAtLeast(25),
-                    widthPx = 300,
-                    heightPx = 88,
-                    cornerPx = 28f,
+                    widthPx = 150,
+                    heightPx = 64,
+                    cornerPx = 18f,
                 )
                 val appsBoxBmp = WidgetBitmapRenderer.renderTonalSurface(
-                    color = tileBgColor,
+                    color = colors.tileBg,
                     opacityPct = style.bgOpacityPct.coerceAtLeast(20),
-                    widthPx = 360,
-                    heightPx = 210,
-                    cornerPx = 34f,
+                    widthPx = 220,
+                    heightPx = 140,
+                    cornerPx = 24f,
                 )
+                val refreshBmp = WidgetBitmapRenderer.renderRefreshIcon(colors.accent, sizePx = 48)
 
                 val lostHeadline = if (stats.dropPct > 0) "−${stats.dropPct}%" else "0%"
                 val rangeText = "${stats.startLevelPct}% → ${stats.currentLevelPct}%"
@@ -144,28 +135,29 @@ class DynamicSummaryWidgetProvider : AppWidgetProvider() {
                     setImageViewBitmap(R.id.widget_dyn_sot_bg, statTileBmp)
                     setImageViewBitmap(R.id.widget_dyn_off_bg, statTileBmp)
                     setImageViewBitmap(R.id.widget_dyn_apps_bg, appsBoxBmp)
+                    setImageViewBitmap(R.id.widget_refresh, refreshBmp)
 
                     // Left column: Battery lost + ETA pill + SoT/Off chips
-                    setTextColor(R.id.widget_dyn_kicker, accent)
+                    setTextColor(R.id.widget_dyn_kicker, colors.accent)
                     setTextViewText(R.id.widget_dyn_lost, lostHeadline)
-                    setTextColor(R.id.widget_dyn_lost, fg)
+                    setTextColor(R.id.widget_dyn_lost, colors.fg)
                     setTextViewText(R.id.widget_dyn_range, rangeText)
-                    setTextColor(R.id.widget_dyn_range, fgMuted)
+                    setTextColor(R.id.widget_dyn_range, colors.fgMuted)
 
                     setTextViewText(R.id.widget_dyn_eta, stats.etaHeadline)
-                    setTextColor(R.id.widget_dyn_eta, heroPillFg)
+                    setTextColor(R.id.widget_dyn_eta, colors.heroPillFg)
 
-                    setTextColor(R.id.widget_dyn_sot_label, secPillFg)
+                    setTextColor(R.id.widget_dyn_sot_label, colors.secPillFg)
                     setTextViewText(R.id.widget_dyn_sot_val, stats.sotSoFarText)
-                    setTextColor(R.id.widget_dyn_sot_val, secPillFg)
+                    setTextColor(R.id.widget_dyn_sot_val, colors.secPillFg)
 
-                    setTextColor(R.id.widget_dyn_off_label, secPillFg)
+                    setTextColor(R.id.widget_dyn_off_label, colors.secPillFg)
                     setTextViewText(R.id.widget_dyn_off_val, stats.screenOffText)
-                    setTextColor(R.id.widget_dyn_off_val, secPillFg)
+                    setTextColor(R.id.widget_dyn_off_val, colors.secPillFg)
 
                     // Right column: Top 3 battery-burning apps
                     setTextViewText(R.id.widget_dyn_apps_title, appSourceNote)
-                    setTextColor(R.id.widget_dyn_apps_title, accent)
+                    setTextColor(R.id.widget_dyn_apps_title, colors.accent)
 
                     val nameIds = listOf(R.id.widget_dyn_app1_name, R.id.widget_dyn_app2_name, R.id.widget_dyn_app3_name)
                     val valIds = listOf(R.id.widget_dyn_app1_val, R.id.widget_dyn_app2_val, R.id.widget_dyn_app3_val)
@@ -173,7 +165,7 @@ class DynamicSummaryWidgetProvider : AppWidgetProvider() {
 
                     if (topApps.isEmpty()) {
                         setViewVisibility(R.id.widget_dyn_empty, View.VISIBLE)
-                        setTextColor(R.id.widget_dyn_empty, fgMuted)
+                        setTextColor(R.id.widget_dyn_empty, colors.fgMuted)
                         rowIds.forEach { setViewVisibility(it, View.GONE) }
                     } else {
                         setViewVisibility(R.id.widget_dyn_empty, View.GONE)
@@ -182,9 +174,9 @@ class DynamicSummaryWidgetProvider : AppWidgetProvider() {
                             if (app != null) {
                                 setViewVisibility(rowIds[i], View.VISIBLE)
                                 setTextViewText(nameIds[i], "${i + 1}. ${app.label}")
-                                setTextColor(nameIds[i], fg)
+                                setTextColor(nameIds[i], colors.fg)
                                 setTextViewText(valIds[i], app.metricText)
-                                setTextColor(valIds[i], if (i == 0) accent else fgMuted)
+                                setTextColor(valIds[i], if (i == 0) colors.accent else colors.fgMuted)
                             } else {
                                 setViewVisibility(rowIds[i], View.GONE)
                             }

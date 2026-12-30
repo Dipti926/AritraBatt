@@ -30,23 +30,35 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="DOZE &amp; OVERNIGHT"
-                android:textColor="#FF9F0A"
+                android:textColor="@android:color/system_accent1_200"
                 android:textSize="10sp"
                 android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/widget_doze_badge"
+            <FrameLayout
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/widget_pill_green"
-                android:paddingLeft="8dp"
-                android:paddingTop="2dp"
-                android:paddingRight="8dp"
-                android:paddingBottom="2dp"
-                android:text="EnforceDoze ON"
-                android:textColor="#30D158"
-                android:textSize="10sp"
-                android:textStyle="bold" />
+                android:layout_height="wrap_content">
+
+                <ImageView
+                    android:id="@+id/widget_doze_badge_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/widget_bg_tile" />
+
+                <TextView
+                    android:id="@+id/widget_doze_badge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingLeft="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingRight="8dp"
+                    android:paddingBottom="2dp"
+                    android:text="EnforceDoze ON"
+                    android:textColor="#4ADE80"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </FrameLayout>
 
             <ImageButton
                 android:id="@+id/widget_refresh"
@@ -67,84 +79,108 @@
             android:layout_weight="1"
             android:orientation="horizontal">
 
-            <LinearLayout
+            <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_marginRight="8dp"
-                android:layout_weight="1"
-                android:background="@drawable/widget_bg_tile"
-                android:gravity="center_vertical"
-                android:orientation="vertical"
-                android:padding="10dp">
+                android:layout_weight="1">
 
-                <TextView
-                    android:id="@+id/widget_overnight_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="OVERNIGHT DRAIN"
-                    android:textColor="#9E9EA8"
-                    android:textSize="9sp"
-                    android:textStyle="bold" />
+                <ImageView
+                    android:id="@+id/widget_doze_overnight_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/widget_bg_tile" />
 
-                <TextView
-                    android:id="@+id/widget_overnight_rate"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:maxLines="1"
-                    android:text="0.38 %/h"
-                    android:textColor="#FFFFFF"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="vertical"
+                    android:padding="10dp">
 
-                <TextView
-                    android:id="@+id/widget_overnight_sub"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:maxLines="1"
-                    android:text="−3% · 11:45 PM → 7:20 AM"
-                    android:textColor="#A6A6B2"
-                    android:textSize="10sp" />
-            </LinearLayout>
+                    <TextView
+                        android:id="@+id/widget_overnight_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="OVERNIGHT DRAIN"
+                        android:textColor="@android:color/system_neutral2_200"
+                        android:textSize="9sp"
+                        android:textStyle="bold" />
 
-            <LinearLayout
+                    <TextView
+                        android:id="@+id/widget_overnight_rate"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:maxLines="1"
+                        android:text="0.38 %/h"
+                        android:textColor="@android:color/system_neutral1_50"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_overnight_sub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:maxLines="1"
+                        android:text="−3% · 11:45 PM → 7:20 AM"
+                        android:textColor="@android:color/system_neutral2_200"
+                        android:textSize="10sp" />
+                </LinearLayout>
+            </FrameLayout>
+
+            <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="@drawable/widget_bg_tile"
-                android:gravity="center_vertical"
-                android:orientation="vertical"
-                android:padding="10dp">
+                android:layout_weight="1">
 
-                <TextView
-                    android:id="@+id/widget_doze_last_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="LAST DOZE SESSION"
-                    android:textColor="#9E9EA8"
-                    android:textSize="9sp"
-                    android:textStyle="bold" />
+                <ImageView
+                    android:id="@+id/widget_doze_last_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/widget_bg_tile" />
 
-                <TextView
-                    android:id="@+id/widget_doze_last"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:maxLines="1"
-                    android:text="Forced Deep · 31m"
-                    android:textColor="#30D158"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="vertical"
+                    android:padding="10dp">
 
-                <TextView
-                    android:id="@+id/widget_doze_sub"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:maxLines="1"
-                    android:text="0% drop · Tap for wakeups"
-                    android:textColor="#A6A6B2"
-                    android:textSize="10sp" />
-            </LinearLayout>
+                    <TextView
+                        android:id="@+id/widget_doze_last_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="LAST DOZE SESSION"
+                        android:textColor="@android:color/system_neutral2_200"
+                        android:textSize="9sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_doze_last"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:maxLines="1"
+                        android:text="Forced Deep · 31m"
+                        android:textColor="#4ADE80"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_doze_sub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:maxLines="1"
+                        android:text="0% drop · Tap for wakeups"
+                        android:textColor="@android:color/system_neutral2_200"
+                        android:textSize="10sp" />
+                </LinearLayout>
+            </FrameLayout>
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

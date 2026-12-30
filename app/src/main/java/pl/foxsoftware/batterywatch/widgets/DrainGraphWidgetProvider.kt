@@ -74,25 +74,46 @@ class DrainGraphWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
 
+            val dyn = WidgetStyleStore.resolveDynamicPalette(context)
+
             for (id in appWidgetIds) {
                 val style = WidgetStyleStore.load(context, id)
-                val bgBmp = WidgetBitmapRenderer.renderCardBackground(style, widthPx = 680, heightPx = 300, cornerPx = 42f)
-                val graphBmp = WidgetBitmapRenderer.renderDrainGraph(stats.points, style, widthPx = 640, heightPx = 156)
+                val colors = WidgetStyleStore.resolveEffectiveColors(style, dyn)
+                val bgBmp = WidgetBitmapRenderer.renderCardBackground(
+                    style = style,
+                    widthPx = 440,
+                    heightPx = 210,
+                    cornerPx = 36f,
+                    overrideBaseColor = colors.cardBase,
+                    isDarkOverride = colors.isDark,
+                    overrideBorderColor = colors.cardBorder,
+                )
+                val graphBmp = WidgetBitmapRenderer.renderDrainGraph(
+                    points = stats.points,
+                    style = style,
+                    widthPx = 420,
+                    heightPx = 112,
+                    textColorOverride = colors.fg,
+                    mutedTextColorOverride = colors.fgMuted,
+                    accentColorOverride = colors.accent,
+                )
+                val refreshBmp = WidgetBitmapRenderer.renderRefreshIcon(colors.accent, sizePx = 48)
 
                 val rv = RemoteViews(context.packageName, R.layout.widget_drain_graph).apply {
                     setImageViewBitmap(R.id.widget_bg_image, bgBmp)
                     setImageViewBitmap(R.id.widget_graph_img, graphBmp)
+                    setImageViewBitmap(R.id.widget_refresh, refreshBmp)
 
-                    setTextColor(R.id.widget_graph_title, style.accentColor)
-                    setTextColor(R.id.widget_graph_eta, style.textColor)
-                    setTextColor(R.id.widget_graph_pct, style.accentColor)
-                    setTextColor(R.id.widget_graph_rate, style.mutedTextColor)
-                    setTextColor(R.id.widget_graph_sot_label, style.subtleTextColor)
-                    setTextColor(R.id.widget_graph_sot, style.textColor)
-                    setTextColor(R.id.widget_graph_sot_left_label, style.subtleTextColor)
-                    setTextColor(R.id.widget_graph_sot_left, style.textColor)
-                    setTextColor(R.id.widget_graph_unplug_label, style.subtleTextColor)
-                    setTextColor(R.id.widget_graph_unplug, style.textColor)
+                    setTextColor(R.id.widget_graph_title, colors.accent)
+                    setTextColor(R.id.widget_graph_eta, colors.fg)
+                    setTextColor(R.id.widget_graph_pct, colors.accent)
+                    setTextColor(R.id.widget_graph_rate, colors.fgMuted)
+                    setTextColor(R.id.widget_graph_sot_label, colors.fgSubtle)
+                    setTextColor(R.id.widget_graph_sot, colors.fg)
+                    setTextColor(R.id.widget_graph_sot_left_label, colors.fgSubtle)
+                    setTextColor(R.id.widget_graph_sot_left, colors.fg)
+                    setTextColor(R.id.widget_graph_unplug_label, colors.fgSubtle)
+                    setTextColor(R.id.widget_graph_unplug, colors.fg)
 
                     setTextViewText(R.id.widget_graph_eta, stats.etaHeadline)
                     setTextViewText(R.id.widget_graph_pct, "${stats.currentLevelPct}%")

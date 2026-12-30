@@ -1,18 +1,14 @@
 package pl.foxsoftware.batterywatch.ui
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -25,6 +21,7 @@ import pl.foxsoftware.batterywatch.data.AppThemeMode
 /** Semantic accent tokens used alongside MaterialTheme.colorScheme for Expressive battery UI. */
 data class BatteryTokens(
     val amoledDark: Boolean,
+    val isDark: Boolean,
     val cardBorder: Color,
     val nestedSurface: Color,
     val good: Color,
@@ -36,11 +33,14 @@ data class BatteryTokens(
     val amber: Color,
     val amberGlow: Color,
     val infoBlue: Color,
-)
+) {
+    val accent: Color get() = amber
+}
 
 val LocalBatteryTokens = staticCompositionLocalOf {
     BatteryTokens(
         amoledDark = true,
+        isDark = true,
         cardBorder = Color(0xFF26262C),
         nestedSurface = Color(0xFF17171B),
         good = Color(0xFF34D399),
@@ -85,38 +85,6 @@ private val AmoledAmberScheme = darkColorScheme(
     onError = Color(0xFF3A0006),
     errorContainer = Color(0xFF3B1116),
     onErrorContainer = Color(0xFFFFDAD9),
-)
-
-private val ExpressiveLightScheme = lightColorScheme(
-    primary = Color(0xFFD96200),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFFE5CC),
-    onPrimaryContainer = Color(0xFF361600),
-    secondary = Color(0xFF059669),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD1FAE5),
-    onSecondaryContainer = Color(0xFF002116),
-    tertiary = Color(0xFF2563EB),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFDBEAFE),
-    onTertiaryContainer = Color(0xFF001944),
-    background = Color(0xFFF6F6F9),
-    onBackground = Color(0xFF141418),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF141418),
-    surfaceVariant = Color(0xFFECECF1),
-    onSurfaceVariant = Color(0xFF5A5C66),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF9F9FC),
-    surfaceContainer = Color(0xFFF2F2F6),
-    surfaceContainerHigh = Color(0xFFECECF1),
-    surfaceContainerHighest = Color(0xFFE3E3EA),
-    outline = Color(0xFF7B7D88),
-    outlineVariant = Color(0xFFD8D9E2),
-    error = Color(0xFFDC2626),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFEE2E2),
-    onErrorContainer = Color(0xFF450A0A),
 )
 
 /** Material 3 Expressive rounded geometry: generous hero cards, soft section containers, pill controls. */
@@ -183,54 +151,47 @@ private val ExpressiveTypography = Typography(
 
 @Composable
 fun BatteryWatchTheme(
-    mode: AppThemeMode = AppThemeMode.AMOLED_AMBER,
+    mode: AppThemeMode = AppThemeMode.DYNAMIC_AMOLED,
+    wallpaperVersion: Int = 0,
     content: @Composable () -> Unit,
 ) {
     val ctx = LocalContext.current
     val systemDark = isSystemInDarkTheme()
-    val dark = when (mode) {
-        AppThemeMode.AMOLED_AMBER -> true
-        AppThemeMode.EXPRESSIVE_LIGHT -> false
-        AppThemeMode.DYNAMIC_SYSTEM -> systemDark
+    val resolved = remember(mode, systemDark, wallpaperVersion) {
+        WallpaperPaletteReader.resolveScheme(ctx, mode, systemDark, AmoledAmberScheme)
     }
-    val scheme: ColorScheme = when (mode) {
-        AppThemeMode.AMOLED_AMBER -> AmoledAmberScheme
-        AppThemeMode.EXPRESSIVE_LIGHT -> ExpressiveLightScheme
-        AppThemeMode.DYNAMIC_SYSTEM -> if (Build.VERSION.SDK_INT >= 31) {
-            if (systemDark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        } else {
-            if (systemDark) AmoledAmberScheme else ExpressiveLightScheme
-        }
-    }
-    val tokens = if (dark) {
+    val scheme = resolved.scheme
+    val tokens = if (resolved.dark) {
         BatteryTokens(
-            amoledDark = mode == AppThemeMode.AMOLED_AMBER,
-            cardBorder = Color(0xFF24242B),
-            nestedSurface = if (mode == AppThemeMode.AMOLED_AMBER) Color(0xFF17171B) else scheme.surfaceContainerHigh,
+            amoledDark = resolved.amoled,
+            isDark = true,
+            cardBorder = resolved.cardBorder,
+            nestedSurface = scheme.surfaceContainerHigh,
             good = Color(0xFF34D399),
             goodContainer = Color(0xFF0D2B21),
             warning = Color(0xFFFF9F1C),
             warningContainer = Color(0xFF342006),
             danger = Color(0xFFFF5A5F),
             dangerContainer = Color(0xFF381216),
-            amber = if (mode == AppThemeMode.AMOLED_AMBER) Color(0xFFFF7A00) else scheme.primary,
-            amberGlow = if (mode == AppThemeMode.AMOLED_AMBER) Color(0xFFFF8F24) else scheme.primary,
-            infoBlue = Color(0xFF60A5FA),
+            amber = if (resolved.dynamic) scheme.primary else Color(0xFFFF7A00),
+            amberGlow = if (resolved.dynamic) scheme.tertiary else Color(0xFFFF8F24),
+            infoBlue = if (resolved.dynamic) scheme.tertiary else Color(0xFF60A5FA),
         )
     } else {
         BatteryTokens(
             amoledDark = false,
-            cardBorder = Color(0xFFE1E2EA),
-            nestedSurface = Color(0xFFF3F3F7),
+            isDark = false,
+            cardBorder = resolved.cardBorder,
+            nestedSurface = scheme.surfaceContainerHigh,
             good = Color(0xFF059669),
             goodContainer = Color(0xFFD1FAE5),
             warning = Color(0xFFD97706),
             warningContainer = Color(0xFFFEF3C7),
             danger = Color(0xFFDC2626),
             dangerContainer = Color(0xFFFEE2E2),
-            amber = if (mode == AppThemeMode.EXPRESSIVE_LIGHT) Color(0xFFD96200) else scheme.primary,
-            amberGlow = if (mode == AppThemeMode.EXPRESSIVE_LIGHT) Color(0xFFEA720B) else scheme.primary,
-            infoBlue = Color(0xFF2563EB),
+            amber = scheme.primary,
+            amberGlow = scheme.tertiary,
+            infoBlue = if (resolved.dynamic) scheme.tertiary else Color(0xFF2563EB),
         )
     }
 

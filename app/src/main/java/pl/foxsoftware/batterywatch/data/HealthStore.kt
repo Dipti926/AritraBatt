@@ -22,9 +22,10 @@ data class ChargerTestResult(
 )
 
 enum class AppThemeMode {
-    AMOLED_AMBER,
+    DYNAMIC_AMOLED,
     DYNAMIC_SYSTEM,
     EXPRESSIVE_LIGHT,
+    AMOLED_AMBER,
 }
 
 /** Active full-discharge capacity test state. */
@@ -112,10 +113,6 @@ class HealthDb(context: Context) : SQLiteOpenHelper(context, "health.db", null, 
         }
     }
 
-    fun deleteReading(id: Long) {
-        writableDatabase.delete("health_readings", "id = ?", arrayOf(id.toString()))
-    }
-
     fun clearReadings() {
         writableDatabase.delete("health_readings", null, null)
     }
@@ -178,9 +175,23 @@ class BatteryAppPrefs(context: Context) {
         set(v) = sp.edit().putInt("design_cap_override", v.coerceIn(0, 15000)).apply()
 
     var themeMode: AppThemeMode
-        get() = runCatching { AppThemeMode.valueOf(sp.getString("theme_mode", AppThemeMode.AMOLED_AMBER.name)!!) }
-            .getOrDefault(AppThemeMode.AMOLED_AMBER)
-        set(v) = sp.edit().putString("theme_mode", v.name).apply()
+        get() {
+            val migrated = sp.getBoolean("v230_dynamic_theme_migrated", false)
+            val stored = sp.getString("theme_mode", null)
+            if (!migrated) {
+                sp.edit().putBoolean("v230_dynamic_theme_migrated", true).apply()
+                if (stored == null || stored == AppThemeMode.AMOLED_AMBER.name) {
+                    sp.edit().putString("theme_mode", AppThemeMode.DYNAMIC_AMOLED.name).apply()
+                    return AppThemeMode.DYNAMIC_AMOLED
+                }
+            }
+            return runCatching { AppThemeMode.valueOf(stored ?: AppThemeMode.DYNAMIC_AMOLED.name) }
+                .getOrDefault(AppThemeMode.DYNAMIC_AMOLED)
+        }
+        set(v) = sp.edit()
+            .putBoolean("v230_dynamic_theme_migrated", true)
+            .putString("theme_mode", v.name)
+            .apply()
 
     var overnightDetectEnabled: Boolean
         get() = sp.getBoolean("overnight_enabled", true)
@@ -198,11 +209,6 @@ class BatteryAppPrefs(context: Context) {
     var lastCalibrationReminderTs: Long
         get() = sp.getLong("last_cal_reminder_ts", 0L)
         set(v) = sp.edit().putLong("last_cal_reminder_ts", v).apply()
-
-    /** Cumulative mAh charged tracked by app (for app-counted cycles). */
-    var appChargedMahTotal: Double
-        get() = sp.getFloat("app_charged_mah", 0f).toDouble()
-        set(v) = sp.edit().putFloat("app_charged_mah", v.toFloat()).apply()
 
     var appCountSinceTs: Long
         get() = sp.getLong("app_count_since_ts", 0L).let {

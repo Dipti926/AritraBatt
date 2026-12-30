@@ -61,13 +61,14 @@ object DozeConstantsProfile {
         "max_temp_app_allowlist_duration_ms" to "20000",
         "mms_temp_app_allowlist_duration_ms" to "20000",
         "sms_temp_app_allowlist_duration_ms" to "20000",
-        "light_after_inactive_to" to "0",
+        "light_after_inactive_to" to "300000",
         "light_idle_to" to "300000",
         "light_max_idle_to" to "900000",
         "light_idle_factor" to "2.0",
         "light_idle_maintenance_min_budget" to "30000",
         "light_idle_maintenance_max_budget" to "60000",
         "quick_doze_delay_to" to "0",
+        "wait_for_unlock" to "true",
     )
 
     fun settingsGlobalString(): String =
@@ -80,13 +81,11 @@ object DozeConstantsProfile {
         } else if (sdkInt in 31..33) {
             EXTREME_ENTRIES.forEach { (k, v) -> add("device_config put device_idle $k $v") }
         } else {
-            // API 34+: Settings.Global overrides matching DeviceConfig keys; write both for OEM reliability.
+            // API 34+: write both Settings.Global and DeviceConfig in one batched invocation so OEM ROMs apply it reliably.
             add("settings put global device_idle_constants '$globalVal'")
+            EXTREME_ENTRIES.forEach { (k, v) -> add("device_config put device_idle $k $v") }
         }
     }
-
-    fun fallbackDeviceConfigCommands(): List<String> =
-        EXTREME_ENTRIES.entries.map { (k, v) -> "device_config put device_idle $k $v" }
 
     fun restoreCommands(sdkInt: Int): List<String> = buildList {
         if (sdkInt != 31 && sdkInt != 32 && sdkInt != 33) {
@@ -95,12 +94,47 @@ object DozeConstantsProfile {
         EXTREME_ENTRIES.keys.forEach { k -> add("device_config delete device_idle $k") }
     }
 
-    /** Verifies whether `dumpsys deviceidle` Settings section reflects our tuned `inactive_to`/`sensing_to`. */
+    /**
+     * Parses Android `TimeUtils.formatDuration` strings (`0`, `+0`, `+0ms`, `+5s0ms`,
+     * `+1h0m0s0ms`, `+30m0s0ms`, `+1d2h3m4s5ms`) or plain millisecond integers.
+     */
+    fun parseDurationMs(raw: String): Long? {
+        val s = raw.trim().removePrefix("+")
+        if (s.isEmpty()) return null
+        s.toLongOrNull()?.let { return it }
+        val tokenRegex = Regex("""(\d+)(ms|d|h|m|s)""")
+        val matches = tokenRegex.findAll(s).toList()
+        if (matches.isEmpty()) return null
+        val consumed = matches.joinToString("") { it.value }
+        if (consumed != s) return null
+        var total = 0L
+        for (m in matches) {
+            val v = m.groupValues[1].toLongOrNull() ?: return null
+            total += when (m.groupValues[2]) {
+                "d" -> v * 86_400_000L
+                "h" -> v * 3_600_000L
+                "m" -> v * 60_000L
+                "s" -> v * 1_000L
+                "ms" -> v
+                else -> return null
+            }
+        }
+        return total
+    }
+
+    private fun extractKey(dump: String, key: String): Long? =
+        Regex("""\b${Regex.escape(key)}=([^\s,]+)""").find(dump)?.groupValues?.get(1)?.let(::parseDurationMs)
+
+    /** Verifies whether `dumpsys deviceidle` Settings section reflects our tuned profile values. */
     fun isAppliedInDump(deviceIdleDump: String): Boolean {
-        val hasInactiveZero = Regex("""inactive_to=(\+0|0|0ms)\b""").containsMatchIn(deviceIdleDump)
-        val hasSensingZero = Regex("""sensing_to=(\+0|0|0ms)\b""").containsMatchIn(deviceIdleDump)
-        val hasLocatingZero = Regex("""locating_to=(\+0|0|0ms)\b""").containsMatchIn(deviceIdleDump)
-        return (hasInactiveZero && hasSensingZero) || (hasInactiveZero && hasLocatingZero)
+        val inactiveMs = extractKey(deviceIdleDump, "inactive_to")
+        val sensingMs = extractKey(deviceIdleDump, "sensing_to")
+        val locatingMs = extractKey(deviceIdleDump, "locating_to")
+        val idleToMs = extractKey(deviceIdleDump, "idle_to")
+        val maxIdleToMs = extractKey(deviceIdleDump, "max_idle_to")
+        val immediateEntry = inactiveMs != null && inactiveMs <= 5_000L && (sensingMs == 0L || locatingMs == 0L)
+        val longSleepWindow = idleToMs != null && idleToMs >= 3_600_000L && maxIdleToMs != null && maxIdleToMs >= 21_600_000L
+        return immediateEntry || longSleepWindow
     }
 }
 
@@ -206,6 +240,36 @@ object DozeParser {
     }
 
     /**
+     * Pure-Kotlin policy deciding whether Deep Doze should be actively enforced right now.
+     */
+    fun shouldEnforceDeepDoze(
+        enabled: Boolean,
+        keepOnScreenOn: Boolean,
+        allowWhileCharging: Boolean,
+        screenInteractive: Boolean,
+        charging: Boolean,
+        inActiveCall: Boolean,
+        manuallyPaused: Boolean,
+    ): Boolean {
+        if (!enabled || inActiveCall || manuallyPaused) return false
+        if (charging && !allowWhileCharging) return false
+        if (screenInteractive && !keepOnScreenOn) return false
+        return true
+    }
+
+    /**
+     * Circuit-breaker backoff after repeated failed enforcement attempts so hostile ROMs
+     * never trigger a battery-draining retry loop.
+     */
+    fun enforceBackoffMs(consecutiveFailures: Int): Long = when {
+        consecutiveFailures <= 0 -> 0L
+        consecutiveFailures == 1 -> 5_000L
+        consecutiveFailures == 2 -> 15_000L
+        consecutiveFailures == 3 -> 60_000L
+        else -> 300_000L
+    }
+
+    /**
      * Exponential backoff for one-shot service recovery after Recents swipes / OEM kills.
      * Prevents a hostile ROM from ever causing a battery-draining restart loop.
      */
@@ -241,9 +305,9 @@ object DozeParser {
 
 /**
  * Shizuku-backed EnforceDoze + Comatose+ controller.
- * - Enables Deep Doze if an OEM ROM disabled it
- * - Applies version-aware Doze constants and verifies them in `dumpsys deviceidle`
- * - Disables motion sensing, runs `force-idle deep`, and steps to `IDLE` if still stuck in pending states
+ * - Enables Deep Doze and disables Light Doze preemption while Force Deep Doze is active
+ * - Applies version-aware Doze constants (Settings.Global + DeviceConfig on API 34+) and verifies them
+ * - Disables motion sensing, runs `force-idle deep`, falls back to `force-inactive; force-idle deep` & `step deep`
  * - Self-exempts our own package (burakgon/stop pattern) so aggressive OEM ROMs don't kill the watcher
  */
 object DozeController {
@@ -253,7 +317,7 @@ object DozeController {
     private const val AWK_FILTER_POWER =
         "dumpsys power | awk '/^Wake Locks: size=/{f=1;print;next} f && (/^\$/ || /^Suspend Blockers/ || /^Display Power/){exit} f{print}'"
     private const val AWK_FILTER_IDLE =
-        "dumpsys deviceidle | awk '/^(Settings:|Whitelist user apps:)/{f=1;print;next} /^[ ]*(inactive_to|sensing_to|locating_to)=/{print;next} /m(Deep|Light)?State=|mForceIdle=|mMotionEnabled=|mDeepEnabled=/{f=0;print;next} f && (/^\$/ || /^Whitelist/ || /=/){f=0;next} f{print}'"
+        "dumpsys deviceidle | awk '/^[[:space:]]*(Settings:|Whitelist user apps:)/{f=1;print;next} /^[[:space:]]*(inactive_to|sensing_to|locating_to|idle_after_inactive_to|motion_inactive_to|idle_to|max_idle_to|light_after_inactive_to|quick_doze_delay_to|wait_for_unlock)=/{print;next} /m(Deep|Light)?State=|mForceIdle=|mMotionEnabled=|mDeepEnabled=|mLightEnabled=/{f=0;print;next} f && (/^\$/ || /^[[:space:]]*Whitelist/ || /=/){f=0;next} f{print}'"
 
     @Volatile private var cachedRestricted: Set<String> = emptySet()
     @Volatile private var cachedRestrictedAtMs: Long = 0L
@@ -266,12 +330,11 @@ object DozeController {
         if (!ShizukuShell.hasPermission()) return@withContext DeviceIdleSnapshot()
         try {
             val filtered = ShizukuShell.capture(AWK_FILTER_IDLE).stdout
-            val parsed = if (filtered.contains("State=")) {
+            if (filtered.contains("State=")) {
                 DozeParser.parseDeviceIdle(filtered)
             } else {
                 DozeParser.parseDeviceIdle(ShizukuShell.capture("dumpsys deviceidle").stdout)
             }
-            parsed
         } catch (_: Throwable) {
             DeviceIdleSnapshot()
         }
@@ -294,18 +357,6 @@ object DozeController {
             DozeParser.parseRecentsPackages(out)
         } catch (_: Throwable) {
             emptySet()
-        }
-    }
-
-    suspend fun queryForegroundPackage(): String? = withContext(Dispatchers.IO) {
-        if (!ShizukuShell.hasPermission()) return@withContext null
-        try {
-            val out = ShizukuShell.capture(
-                "dumpsys activity activities | grep -m 3 -E 'topResumedActivity|mResumedActivity|ResumedActivity'",
-            ).stdout
-            DozeParser.parseResumedPackage(out)
-        } catch (_: Throwable) {
-            null
         }
     }
 
@@ -365,21 +416,13 @@ object DozeController {
         runCatching { ShizukuShell.run("dumpsys deviceidle enable motion") }
     }
 
-    /** Applies version-aware Doze constants (Comatose+ strategy) and verifies via `dumpsys deviceidle`. */
+    /** Applies version-aware Doze constants (Comatose+ strategy) in a single batched call and verifies via `dumpsys deviceidle`. */
     suspend fun applyDozeConstants(sdkInt: Int = android.os.Build.VERSION.SDK_INT): Boolean = withContext(Dispatchers.IO) {
         if (!ShizukuShell.hasPermission()) return@withContext false
-        val primary = DozeConstantsProfile.applyCommands(sdkInt).joinToString("; ")
-        runCatching { ShizukuShell.run(primary) }
-        val verify1 = queryState()
-        if (verify1.tunedConstantsActive) return@withContext true
-
-        // Fallback to DeviceConfig if Settings.Global wasn't picked up (API 34+ ROMs / OriginOS 7)
-        if (sdkInt >= 34) {
-            val fb = DozeConstantsProfile.fallbackDeviceConfigCommands().joinToString("; ")
-            runCatching { ShizukuShell.run(fb) }
-            return@withContext queryState().tunedConstantsActive
-        }
-        false
+        val batched = DozeConstantsProfile.applyCommands(sdkInt).joinToString("; ")
+        runCatching { ShizukuShell.run(batched) }
+        kotlinx.coroutines.delay(200L)
+        queryState().tunedConstantsActive
     }
 
     /** Removes our Doze constant overrides so the phone returns to stock OEM timings. */
@@ -390,12 +433,11 @@ object DozeController {
     }
 
     /**
-     * Forces the device into Deep Doze mode (`mState=IDLE`):
-     * 1. Ensure Deep Doze is enabled (`dumpsys deviceidle enable deep`)
-     * 2. Optionally apply Comatose+ tuned Doze constants so Android doesn't drop right back out
-     * 3. Optionally disable motion sensing (`dumpsys deviceidle disable motion`)
-     * 4. Run `dumpsys deviceidle force-idle deep` (fallback `force-idle`)
-     * 5. If still not in `IDLE`, settle briefly and run `step deep` up to 4 times
+     * Forces the device into Deep Doze mode (`mState=IDLE`) and blocks Light Doze preemption:
+     * 1. Optionally apply Comatose+ tuned Doze constants (Settings.Global + DeviceConfig on API 34+)
+     * 2. Batched command: `enable deep`, `disable light`, optional `disable motion`, `force-idle deep`
+     * 3. Fallback `force-inactive; force-idle deep` (and `force-idle` if unsupported)
+     * 4. If still not in `IDLE`, settle briefly and run `step deep` up to 4 times
      */
     suspend fun forceDeepDoze(
         disableMotion: Boolean,
@@ -403,22 +445,32 @@ object DozeController {
         sdkInt: Int = android.os.Build.VERSION.SDK_INT,
     ): DeviceIdleSnapshot = withContext(Dispatchers.IO) {
         if (!ShizukuShell.hasPermission()) return@withContext DeviceIdleSnapshot()
-        runCatching { ShizukuShell.run("dumpsys deviceidle enable deep") }
         if (tuneConstants) {
             applyDozeConstants(sdkInt)
         }
-        val setup = buildString {
+        val primary = buildString {
+            append("dumpsys deviceidle enable deep; ")
+            append("dumpsys deviceidle disable light; ")
             if (disableMotion) append("dumpsys deviceidle disable motion; ")
             append("dumpsys deviceidle force-idle deep")
         }
-        val res = runCatching { ShizukuShell.run(setup) }.getOrNull()
+        val res = runCatching { ShizukuShell.run(primary) }.getOrNull()
         if (res == null || !res.ok || res.output.contains("Unknown", ignoreCase = true)) {
             runCatching { ShizukuShell.run("dumpsys deviceidle force-idle") }
         }
         var snap = queryState()
+        if (!snap.isDeepDoze) {
+            val fbRes = runCatching {
+                ShizukuShell.run("dumpsys deviceidle force-inactive; dumpsys deviceidle force-idle deep")
+            }.getOrNull()
+            if (fbRes == null || fbRes.output.contains("Unknown", ignoreCase = true)) {
+                runCatching { ShizukuShell.run("dumpsys deviceidle force-idle") }
+            }
+            snap = queryState()
+        }
         var steps = 0
         while (!snap.isDeepDoze && steps < 4) {
-            if (steps == 0) kotlinx.coroutines.delay(500L)
+            if (steps == 0) kotlinx.coroutines.delay(350L)
             runCatching { ShizukuShell.run("dumpsys deviceidle step deep") }
             snap = queryState()
             steps++
@@ -427,7 +479,7 @@ object DozeController {
     }
 
     /**
-     * Cleanly exits Forced Deep Doze so notifications and network resume immediately.
+     * Cleanly exits Forced Deep Doze and restores Light Doze + motion sensors so normal operation resumes.
      */
     suspend fun exitForcedDoze(
         reenableMotion: Boolean,
@@ -437,6 +489,8 @@ object DozeController {
         if (!ShizukuShell.hasPermission()) return@withContext DeviceIdleSnapshot()
         val cmd = buildString {
             append("dumpsys deviceidle unforce; ")
+            append("dumpsys deviceidle enable deep; ")
+            append("dumpsys deviceidle enable light; ")
             if (reenableMotion) append("dumpsys deviceidle enable motion; ")
             append("dumpsys deviceidle step")
         }
@@ -445,11 +499,6 @@ object DozeController {
             restoreDozeConstants(sdkInt)
         }
         queryState()
-    }
-
-    suspend fun forceStopPackage(pkg: String): Boolean = withContext(Dispatchers.IO) {
-        if (!ShizukuShell.hasPermission()) return@withContext false
-        runCatching { ShizukuShell.run("am force-stop ${AppControlCodec.quote(pkg)}").ok }.getOrDefault(false)
     }
 
     suspend fun forceStopPackagesBatch(packages: Collection<String>): Int = withContext(Dispatchers.IO) {

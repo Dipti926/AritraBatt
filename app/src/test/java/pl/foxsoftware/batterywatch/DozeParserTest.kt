@@ -121,21 +121,29 @@ class DozeParserTest {
 
     @Test
     fun dozeConstantsProfile_versionAwareCommandsAndDumpVerification() {
-        val api30 = pl.foxsoftware.batterywatch.domain.DozeConstantsProfile.applyCommands(30)
+        val profile = pl.foxsoftware.batterywatch.domain.DozeConstantsProfile
+        val api30 = profile.applyCommands(30)
         assertTrue(api30.single().startsWith("settings put global device_idle_constants"))
 
-        val api33 = pl.foxsoftware.batterywatch.domain.DozeConstantsProfile.applyCommands(33)
+        val api33 = profile.applyCommands(33)
         assertTrue(api33.any { it.startsWith("device_config put device_idle inactive_to 0") })
 
-        val api37 = pl.foxsoftware.batterywatch.domain.DozeConstantsProfile.applyCommands(37)
-        assertTrue(api37.single().startsWith("settings put global device_idle_constants"))
-        assertTrue(pl.foxsoftware.batterywatch.domain.DozeConstantsProfile.fallbackDeviceConfigCommands().any { it.startsWith("device_config put device_idle sensing_to 0") })
+        val api34 = profile.applyCommands(34)
+        assertTrue(api34.any { it.startsWith("settings put global device_idle_constants") })
+        assertTrue(api34.any { it.startsWith("device_config put device_idle sensing_to 0") })
+
+        val api36 = profile.applyCommands(36)
+        assertTrue(api36.any { it.startsWith("settings put global device_idle_constants") })
+        assertTrue(api36.any { it.startsWith("device_config put device_idle wait_for_unlock true") })
+
+        assertTrue(profile.EXTREME_ENTRIES["light_after_inactive_to"] != "0")
+        assertEquals("true", profile.EXTREME_ENTRIES["wait_for_unlock"])
 
         val tunedDump = """
             Settings:
-              inactive_to=+0
-              sensing_to=0
-              locating_to=0
+              inactive_to=+0ms
+              sensing_to=+0ms
+              locating_to=+0ms
             mState=IDLE mLightState=OVERRIDE
             mForceIdle=true
             mMotionEnabled=false
@@ -144,6 +152,104 @@ class DozeParserTest {
         val snap = DozeParser.parseDeviceIdle(tunedDump)
         assertTrue(snap.tunedConstantsActive)
         assertEquals(true, snap.deepEnabled)
+    }
+
+    @Test
+    fun dozeConstantsProfile_parseDurationAndAppliedDumpEdgeCases() {
+        val profile = pl.foxsoftware.batterywatch.domain.DozeConstantsProfile
+        assertEquals(0L, profile.parseDurationMs("0"))
+        assertEquals(0L, profile.parseDurationMs("+0"))
+        assertEquals(0L, profile.parseDurationMs("0ms"))
+        assertEquals(0L, profile.parseDurationMs("+0ms"))
+        assertEquals(1_000L, profile.parseDurationMs("+1s0ms"))
+        assertEquals(3_600_000L, profile.parseDurationMs("+1h0m0s0ms"))
+        assertEquals(21_600_000L, profile.parseDurationMs("+6h0m0s0ms"))
+        assertEquals(null, profile.parseDurationMs("invalid"))
+
+        assertTrue(profile.isAppliedInDump("inactive_to=+1s0ms\nsensing_to=+0ms\nlocating_to=+0ms"))
+        assertTrue(profile.isAppliedInDump("inactive_to=+30m0s0ms\nidle_to=+1h0m0s0ms\nmax_idle_to=+6h0m0s0ms"))
+        assertFalse(profile.isAppliedInDump("inactive_to=+30m0s0ms\nsensing_to=+4m0s0ms\nidle_to=+15m0s0ms\nmax_idle_to=+1h0m0s0ms"))
+    }
+
+    @Test
+    fun shouldEnforceDeepDoze_respectsAlwaysOnChargingCallAndManualPause() {
+        assertTrue(
+            DozeParser.shouldEnforceDeepDoze(
+                enabled = true,
+                keepOnScreenOn = true,
+                allowWhileCharging = true,
+                screenInteractive = true,
+                charging = true,
+                inActiveCall = false,
+                manuallyPaused = false,
+            ),
+        )
+        assertFalse(
+            DozeParser.shouldEnforceDeepDoze(
+                enabled = true,
+                keepOnScreenOn = false,
+                allowWhileCharging = true,
+                screenInteractive = true,
+                charging = false,
+                inActiveCall = false,
+                manuallyPaused = false,
+            ),
+        )
+        assertFalse(
+            DozeParser.shouldEnforceDeepDoze(
+                enabled = true,
+                keepOnScreenOn = true,
+                allowWhileCharging = false,
+                screenInteractive = false,
+                charging = true,
+                inActiveCall = false,
+                manuallyPaused = false,
+            ),
+        )
+        assertFalse(
+            DozeParser.shouldEnforceDeepDoze(
+                enabled = true,
+                keepOnScreenOn = true,
+                allowWhileCharging = true,
+                screenInteractive = false,
+                charging = false,
+                inActiveCall = true,
+                manuallyPaused = false,
+            ),
+        )
+        assertFalse(
+            DozeParser.shouldEnforceDeepDoze(
+                enabled = true,
+                keepOnScreenOn = true,
+                allowWhileCharging = true,
+                screenInteractive = false,
+                charging = false,
+                inActiveCall = false,
+                manuallyPaused = true,
+            ),
+        )
+        assertFalse(
+            DozeParser.shouldEnforceDeepDoze(
+                enabled = false,
+                keepOnScreenOn = true,
+                allowWhileCharging = true,
+                screenInteractive = false,
+                charging = false,
+                inActiveCall = false,
+                manuallyPaused = false,
+            ),
+        )
+    }
+
+    @Test
+    fun enforceBackoffMs_escalatesAndCapsAt5Minutes() {
+        assertEquals(0L, DozeParser.enforceBackoffMs(0))
+        assertEquals(0L, DozeParser.enforceBackoffMs(-2))
+        assertEquals(5_000L, DozeParser.enforceBackoffMs(1))
+        assertEquals(15_000L, DozeParser.enforceBackoffMs(2))
+        assertEquals(60_000L, DozeParser.enforceBackoffMs(3))
+        assertEquals(300_000L, DozeParser.enforceBackoffMs(4))
+        assertEquals(300_000L, DozeParser.enforceBackoffMs(20))
     }
 
     @Test
