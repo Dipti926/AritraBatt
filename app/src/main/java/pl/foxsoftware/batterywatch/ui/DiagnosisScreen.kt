@@ -1,5 +1,6 @@
 package pl.foxsoftware.batterywatch.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -183,16 +184,18 @@ fun DiagnosisScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                     }
                     shown.forEach { a ->
                         val off = a.topScreenOffComponent()?.let { " · " + stringResource(R.string.diag_app_top_off, it) } ?: ""
-                        Column(Modifier.clickable { expandedUid = if (expandedUid == a.uid) null else a.uid }) {
-                            KeyValueRow(
-                                vm.names.name(a.uid),
-                                "%.0f".format(a.onBatteryMah),
-                                stringResource(
-                                    R.string.diag_app_sub, a.onBatteryScreenOnMah, a.onBatteryScreenOffMah, fmt(a.backgroundMs),
-                                ) + off,
-                            )
+                        Column(Modifier.animateContentSize()) {
+                            Column(Modifier.pressClickable { expandedUid = if (expandedUid == a.uid) null else a.uid }) {
+                                KeyValueRow(
+                                    vm.names.name(a.uid),
+                                    "%.0f".format(a.onBatteryMah),
+                                    stringResource(
+                                        R.string.diag_app_sub, a.onBatteryScreenOnMah, a.onBatteryScreenOffMah, fmt(a.backgroundMs),
+                                    ) + off,
+                                )
+                            }
+                            if (expandedUid == a.uid) AppDetailCard(vm, r, a, onAction)
                         }
-                        if (expandedUid == a.uid) AppDetailCard(vm, r, a, onAction)
                     }
                 }
             }

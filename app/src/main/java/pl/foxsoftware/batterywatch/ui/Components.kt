@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -152,6 +153,7 @@ fun TimeLineChart(
             val lo = minY ?: values.minOf { it.value }
             val hi = (maxY ?: values.maxOf { it.value }).let { if (it - lo < 1e-3f) lo + 1f else it }
             Text("%.0f".format(hi), style = MaterialTheme.typography.labelSmall)
+            val drawIn by rememberDrawIn()
             Canvas(Modifier.fillMaxWidth().height(140.dp)) {
                 fun x(t: Long) = ((t - from).toFloat() / (to - from)).coerceIn(0f, 1f) * size.width
                 fun y(v: Float) = size.height - (v.coerceIn(lo, hi) - lo) / (hi - lo) * size.height
@@ -169,16 +171,18 @@ fun TimeLineChart(
                     val gy = size.height * g / 4
                     drawLine(gridColor, Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
                 }
-                for (seg in segments) {
-                    if (seg.size == 1) {
-                        drawCircle(lineColor, radius = 3f, center = Offset(x(seg[0].t), y(seg[0].value)))
-                        continue
+                clipRect(right = size.width * drawIn) {
+                    for (seg in segments) {
+                        if (seg.size == 1) {
+                            drawCircle(lineColor, radius = 3f, center = Offset(x(seg[0].t), y(seg[0].value)))
+                            continue
+                        }
+                        val path = Path()
+                        seg.forEachIndexed { i, p ->
+                            if (i == 0) path.moveTo(x(p.t), y(p.value)) else path.lineTo(x(p.t), y(p.value))
+                        }
+                        drawPath(path, lineColor, style = Stroke(width = 4f))
                     }
-                    val path = Path()
-                    seg.forEachIndexed { i, p ->
-                        if (i == 0) path.moveTo(x(p.t), y(p.value)) else path.lineTo(x(p.t), y(p.value))
-                    }
-                    drawPath(path, lineColor, style = Stroke(width = 4f))
                 }
             }
             Row {

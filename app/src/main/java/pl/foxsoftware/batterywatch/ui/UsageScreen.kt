@@ -1,12 +1,12 @@
 package pl.foxsoftware.batterywatch.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -76,7 +76,7 @@ fun UsageScreen(vm: MainViewModel, onAction: (FixAction) -> Unit) {
                 }
             }
         }
-        AnimatedContent(targetState = subTab, label = "usage_subtab") { tab ->
+        MotionPages(subTab, index = { it }, modifier = Modifier.fillMaxSize()) { tab ->
             when (tab) {
                 0 -> ForensicsScreen(vm, onOpenApp = { selectedApp = it })
                 1 -> DozeDetailScreen(vm, onOpenApp = { selectedApp = it })

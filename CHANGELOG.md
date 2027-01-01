@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.40] - 2027-01-01
+
+### Changed
+- **Redesigned Health screen**: one large health ring with a plain verdict (Good, Fair or Degraded) and a tick for the system's own figure; System SoH, cycles and confidence underneath; live temperature, pack voltage, screen-on time and use since charge as tiles. Top apps show share bars. Calculation details, design capacity, saved readings and the explanation are collapsed until tapped.
+- The two comparison bars under design capacity were removed; the ring shows both values.
+- **Smoother, consistent motion across the app**: tabs and Usage sub-tabs slide in the direction of travel and keep their scroll position; cards rise in one after another; charts draw in; bars, the care score and health percentage count up; tappable cards and rows respond to press. Follows the system animation scale.
+- Hero cards have a softer gradient rim.
+
 ## [2.30] - 2026-12-30
 
 ### Fixed
