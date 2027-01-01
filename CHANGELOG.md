@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+- **Smoother, consistent motion across the app**: tabs and Usage sub-tabs slide in the direction of travel and keep their scroll position; cards rise in one after another; charts draw in; progress bars, the care score and the health percentage count up from zero; tappable cards and rows respond to press; expanding content resizes smoothly. Hero cards have a softer gradient rim. Follows the system animation scale.
+
 ## [2.30] - 2026-12-30
 
 ### Fixed

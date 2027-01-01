@@ -13,8 +13,10 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -66,6 +69,8 @@ import pl.foxsoftware.batterywatch.ui.HealthScreen
 import pl.foxsoftware.batterywatch.ui.InfoScreen
 import pl.foxsoftware.batterywatch.ui.LocalBatteryTokens
 import pl.foxsoftware.batterywatch.ui.MainViewModel
+import pl.foxsoftware.batterywatch.ui.Motion
+import pl.foxsoftware.batterywatch.ui.MotionPages
 import pl.foxsoftware.batterywatch.ui.SettingsScreen
 import pl.foxsoftware.batterywatch.ui.ShizukuState
 import pl.foxsoftware.batterywatch.ui.UsageScreen
@@ -215,7 +220,14 @@ private fun App(vm: MainViewModel, onCheckWallpaper: () -> Unit) {
                         NavigationBarItem(
                             selected = selected,
                             onClick = { tab = i },
-                            icon = { Icon(painterResource(t.icon), contentDescription = null) },
+                            icon = {
+                                val scale by animateFloatAsState(if (selected) 1.12f else 1f, Motion.touch(), label = "tab_icon")
+                                Icon(
+                                    painterResource(t.icon),
+                                    contentDescription = null,
+                                    modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale },
+                                )
+                            },
                             label = {
                                 Text(
                                     stringResource(t.label),
@@ -237,11 +249,11 @@ private fun App(vm: MainViewModel, onCheckWallpaper: () -> Unit) {
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
-            if (!permissions.allAdbGranted && !shizuku.granted && tab != Tab.SETTINGS.ordinal) {
+            AnimatedVisibility(!permissions.allAdbGranted && !shizuku.granted && tab != Tab.SETTINGS.ordinal) {
                 PermissionBanner(permissions, shizuku, vm::grantPermissionsViaShizuku, vm::requestShizuku)
             }
             val onAction: (FixAction) -> Unit = { pending = it }
-            Crossfade(targetState = Tab.entries[tab], label = "main_tabs") { current ->
+            MotionPages(Tab.entries[tab], index = { it.ordinal }, modifier = Modifier.fillMaxSize()) { current ->
                 when (current) {
                     Tab.HEALTH -> HealthScreen(vm)
                     Tab.CHARGING -> ChargingScreen(vm)

@@ -9,7 +9,6 @@ import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -529,7 +528,7 @@ private fun SessionRow(s: ChargeSession, selected: Boolean, onClick: () -> Unit)
     val levels = if (s.startLevel != null && s.endLevel != null) "${s.startLevel}% → ${s.endLevel}%" else "–"
     val dur = formatDurationCompact((s.endTs ?: System.currentTimeMillis()) - s.startTs)
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().pressClickable(onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

@@ -1,7 +1,6 @@
 package pl.foxsoftware.batterywatch.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -280,7 +279,7 @@ fun ForensicsScreen(
                             val usage = report.apps.firstOrNull { it.uid == d.uid }
                             Row(
                                 Modifier.fillMaxWidth()
-                                    .clickable {
+                                    .pressClickable {
                                         onOpenApp(
                                             AppControlTarget(d.uid, vm.names.packageOf(d.uid), vm.names.name(d.uid), usage),
                                         )
@@ -395,7 +394,7 @@ fun ForensicsScreen(
                             val usage = report.apps.firstOrNull { it.uid == uid }
                             Column(
                                 Modifier.fillMaxWidth()
-                                    .clickable {
+                                    .pressClickable {
                                         if (uid >= 0) onOpenApp(AppControlTarget(uid, pkg, appName, usage))
                                     }
                                     .padding(vertical = 8.dp),
@@ -449,7 +448,7 @@ fun ForensicsScreen(
                             val pkg = vm.names.packageOf(app.uid)
                             Column(
                                 Modifier.fillMaxWidth()
-                                    .clickable { onOpenApp(AppControlTarget(app.uid, pkg, name, app)) }
+                                    .pressClickable { onOpenApp(AppControlTarget(app.uid, pkg, name, app)) }
                                     .padding(vertical = 8.dp),
                             ) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

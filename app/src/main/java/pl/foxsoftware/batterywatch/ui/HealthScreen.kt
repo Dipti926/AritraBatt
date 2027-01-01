@@ -1,7 +1,6 @@
 package pl.foxsoftware.batterywatch.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -80,6 +79,7 @@ fun HealthScreen(vm: MainViewModel) {
         mutableStateOf(if (overrideCap > 0) overrideCap.toString() else topo.designCapacityMah.toString())
     }
     var showHowItWorks by rememberSaveable { mutableStateOf(false) }
+    val shownHealthPct by animateFromZero(healthPct.toFloat())
 
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -128,7 +128,7 @@ fun HealthScreen(vm: MainViewModel) {
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Text(
-                    if (est != null) "%.1f%%".format(est.healthPct) else "Calibrating",
+                    if (est != null) "%.1f%%".format(shownHealthPct) else "Calibrating",
                     style = if (est != null) MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineLarge,
                     color = if (est != null) MaterialTheme.colorScheme.onSurface else tokens.amber,
                     modifier = Modifier.weight(1f),
@@ -512,7 +512,7 @@ fun HealthScreen(vm: MainViewModel) {
         }
 
         // --- HOW IT WORKS ---
-        ExpressiveCard(Modifier.clickable { showHowItWorks = !showHowItWorks }) {
+        ExpressiveCard(onClick = { showHowItWorks = !showHowItWorks }) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("How It Works", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Text(if (showHowItWorks) "Hide ▲" else "Learn ▼", style = MaterialTheme.typography.labelMedium, color = tokens.amber)

@@ -1,7 +1,6 @@
 package pl.foxsoftware.batterywatch.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -246,7 +245,7 @@ fun DozeDetailScreen(
                     val rawApp = appByUid[c.uid]
                     Row(
                         Modifier.fillMaxWidth()
-                            .clickable { onOpenApp(AppControlTarget(c.uid, pkg, name, rawApp)) }
+                            .pressClickable { onOpenApp(AppControlTarget(c.uid, pkg, name, rawApp)) }
                             .padding(vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

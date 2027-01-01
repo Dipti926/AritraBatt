@@ -1,8 +1,6 @@
 package pl.foxsoftware.batterywatch.ui
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -37,8 +35,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,22 +50,27 @@ import kotlin.math.roundToInt
 fun ExpressiveCard(
     modifier: Modifier = Modifier,
     hero: Boolean = false,
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tokens = LocalBatteryTokens.current
     val border = if (hero) {
-        MaterialTheme.colorScheme.primary.copy(alpha = if (tokens.amoledDark) 0.28f else 0.22f)
+        Brush.verticalGradient(
+            listOf(MaterialTheme.colorScheme.primary.copy(alpha = if (tokens.amoledDark) 0.45f else 0.35f), tokens.cardBorder),
+        )
     } else {
-        tokens.cardBorder
+        SolidColor(tokens.cardBorder)
     }
+    val shape = RoundedCornerShape(if (hero) 28.dp else 22.dp)
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(if (hero) 28.dp else 22.dp),
+        modifier = modifier.fillMaxWidth().enterStaggered()
+            .then(if (onClick != null) Modifier.clip(shape).pressClickable(onClick) else Modifier),
+        shape = shape,
         color = if (hero) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, border),
         tonalElevation = 0.dp,
     ) {
-        Column(Modifier.padding(if (hero) 20.dp else 16.dp), content = content)
+        Column(Modifier.animateContentSize().padding(if (hero) 20.dp else 16.dp), content = content)
     }
 }
 
@@ -128,11 +133,7 @@ fun ExpressiveProgressBar(
     height: Dp = 10.dp,
     markerFraction: Float? = null,
 ) {
-    val anim by animateFloatAsState(
-        targetValue = fraction.coerceIn(0f, 1f),
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow),
-        label = "progress",
-    )
+    val anim by animateFromZero(fraction.coerceIn(0f, 1f))
     val markerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
     Canvas(modifier.fillMaxWidth().height(height)) {
         val r = CornerRadius(size.height / 2f, size.height / 2f)
@@ -166,11 +167,7 @@ fun CircularScoreGauge(
     strokeWidth: Dp = 9.dp,
 ) {
     val tokens = LocalBatteryTokens.current
-    val frac by animateFloatAsState(
-        targetValue = (score / 100f).coerceIn(0f, 1f),
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow),
-        label = "care_score",
-    )
+    val frac by animateFromZero((score / 100f).coerceIn(0f, 1f))
     val arcColor = when {
         score >= 85 -> tokens.good
         score >= 65 -> tokens.amber
@@ -205,7 +202,7 @@ fun CircularScoreGauge(
             }
         }
         Text(
-            "$score",
+            "${(frac * 100).roundToInt()}",
             style = MaterialTheme.typography.headlineMedium.copy(
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
@@ -260,6 +257,7 @@ fun AreaGlowChart(
             Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(2.dp))
         }
+        val drawIn by rememberDrawIn()
         Canvas(Modifier.fillMaxWidth().height(height)) {
             val stepX = size.width / (values.size - 1)
             fun y(v: Float) = size.height - ((v.coerceIn(lo, hi) - lo) / (hi - lo)) * size.height
@@ -309,20 +307,23 @@ fun AreaGlowChart(
             fillPath.lineTo(size.width, size.height)
             fillPath.close()
 
-            drawPath(
-                path = fillPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(lineColor.copy(alpha = 0.42f), lineColor.copy(alpha = 0.02f)),
-                    startY = 0f,
-                    endY = size.height,
-                ),
-            )
-            drawPath(
-                path = linePath,
-                color = lineColor,
-                style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
-            )
-            // Live endpoint dot
+            clipRect(right = size.width * drawIn) {
+                drawPath(
+                    path = fillPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(lineColor.copy(alpha = 0.42f), lineColor.copy(alpha = 0.02f)),
+                        startY = 0f,
+                        endY = size.height,
+                    ),
+                )
+                drawPath(
+                    path = linePath,
+                    color = lineColor,
+                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+            // Live endpoint dot, appears when the line arrives
+            if (drawIn < 0.99f) return@Canvas
             val lastY = y(values.last())
             drawCircle(color = lineColor.copy(alpha = 0.25f), radius = 7.dp.toPx(), center = Offset(size.width - 2.dp.toPx(), lastY))
             drawCircle(color = lineColor, radius = 3.5.dp.toPx(), center = Offset(size.width - 2.dp.toPx(), lastY))
